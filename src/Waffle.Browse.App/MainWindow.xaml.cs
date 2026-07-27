@@ -79,6 +79,9 @@ public partial class MainWindow : Window
         layoutStore = new DockLayoutStore(Path.Combine(appDataPath, "layout.json"));
         settingsStore = new UiSettingsStore(Path.Combine(appDataPath, "settings.json"));
         settings = settingsStore.Load();
+        // Apply the saved palette before WPF creates the window visual tree.
+        // Otherwise App.xaml's light defaults can be composed for one frame.
+        AppThemeResources.Apply(Application.Current.Resources, settings.Theme);
         layoutState = layoutService.CreateDefault(fallbackPath);
         waffleFileSearchProvider = new WaffleFileSearchProvider(
             new RecursiveFileIndexSource(),
@@ -87,6 +90,7 @@ public partial class MainWindow : Window
             buildOnInitialize: false);
 
         InitializeComponent();
+        ApplySettingsToUi();
         RestoreWindowPlacement();
         StateChanged += OnWindowStateChanged;
         waffleFileSearchProvider.IndexStatusChanged += OnFileIndexStatusChanged;
@@ -113,8 +117,6 @@ public partial class MainWindow : Window
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        settings = settingsStore.Load();
-        ApplySettingsToUi();
         layoutState = layoutStore.LoadOrDefault(fallbackPath, Directory.Exists);
         RenderLayout();
         UpdateSearchBoxFromActiveTab();
@@ -125,6 +127,9 @@ public partial class MainWindow : Window
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         SaveWindowPlacement();
+        // Stop presenting the HWND before native Explorer children are torn down.
+        // Their destruction can otherwise expose a light system background.
+        Hide();
         nativeFocusEventTracer.Dispose();
         searchDebounceTimer.Stop();
         foreach (var panelControl in panelControlsById.Values)
@@ -155,6 +160,7 @@ public partial class MainWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        ApplyNativeWindowTheme(settings.Theme);
 
         if (!shouldRestoreMaximized)
         {
@@ -1553,11 +1559,30 @@ public partial class MainWindow : Window
     private void ApplyTheme(UiTheme theme)
     {
         AppThemeResources.Apply(Application.Current.Resources, theme);
-        windowNativeThemeApplier.Apply(new WindowInteropHelper(this).Handle, theme);
+        ApplyNativeWindowTheme(theme);
         foreach (var panelControl in panelControlsById.Values)
         {
             panelControl.ApplyTheme(theme);
         }
+    }
+
+    private void ApplyNativeWindowTheme(UiTheme theme)
+    {
+        var windowHandle = new WindowInteropHelper(this).Handle;
+        if (windowHandle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        if (HwndSource.FromHwnd(windowHandle)?.CompositionTarget is { } compositionTarget
+            && Application.Current.Resources[AppThemeResources.WindowBackgroundBrushKey]
+                is System.Windows.Media.SolidColorBrush backgroundBrush)
+        {
+            // This is the color DWM sees before (and between) WPF-rendered frames.
+            compositionTarget.BackgroundColor = backgroundBrush.Color;
+        }
+
+        windowNativeThemeApplier.Apply(windowHandle, theme);
     }
 
     private static void OpenFolderInExplorer(string path)

@@ -22,6 +22,7 @@ public sealed class ShellExplorerHost : HwndHost
     private const int WsClipChildren = 0x02000000;
     private const int WmSize = 0x0005;
     private const int WmSetFocus = 0x0007;
+    private const int WmEraseBackground = 0x0014;
     private const uint SvgioSelection = 0x1;
 
     private IExplorerBrowser? browser;
@@ -33,6 +34,7 @@ public sealed class ShellExplorerHost : HwndHost
     private IntPtr hostWindow;
     private IntPtr shellViewWindow;
     private string pendingPath;
+    private UiTheme currentTheme = UiTheme.Light;
 
     public ShellExplorerHost(string initialPath)
     {
@@ -182,6 +184,12 @@ public sealed class ShellExplorerHost : HwndHost
 
     public void ApplyTheme(UiTheme nextTheme)
     {
+        currentTheme = nextTheme;
+        if (hostWindow != IntPtr.Zero)
+        {
+            _ = InvalidateRect(hostWindow, IntPtr.Zero, erase: true);
+        }
+
         // ExplorerBrowser owns its native theme. Forcing DarkMode_Explorer on
         // DirectUIHWND hides the selected item highlight on current Windows.
     }
@@ -281,6 +289,14 @@ public sealed class ShellExplorerHost : HwndHost
 
     protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (hwnd == hostWindow
+            && msg == WmEraseBackground
+            && PaintHostBackground(wParam))
+        {
+            handled = true;
+            return new IntPtr(1);
+        }
+
         if (hwnd == hostWindow && msg == WmSize)
         {
             SynchronizeBrowserBounds();
@@ -293,6 +309,34 @@ public sealed class ShellExplorerHost : HwndHost
         }
 
         return base.WndProc(hwnd, msg, wParam, lParam, ref handled);
+    }
+
+    private bool PaintHostBackground(IntPtr deviceContext)
+    {
+        if (deviceContext == IntPtr.Zero
+            || hostWindow == IntPtr.Zero
+            || !GetClientRect(hostWindow, out var bounds))
+        {
+            return false;
+        }
+
+        var color = currentTheme == UiTheme.Dark
+            ? 0x00121617 // COLORREF for #171612
+            : 0x00FFFFFF; // COLORREF for #FFFFFF
+        var brush = CreateSolidBrush(color);
+        if (brush == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        try
+        {
+            return FillRect(deviceContext, ref bounds, brush) != 0;
+        }
+        finally
+        {
+            _ = DeleteObject(brush);
+        }
     }
 
     protected override bool TabIntoCore(TraversalRequest request)
@@ -539,6 +583,23 @@ public sealed class ShellExplorerHost : HwndHost
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetClientRect(IntPtr hwnd, out NativeRect rect);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateSolidBrush(int color);
+
+    [DllImport("user32.dll")]
+    private static extern int FillRect(IntPtr hdc, ref NativeRect rect, IntPtr brush);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(IntPtr objectHandle);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool InvalidateRect(
+        IntPtr hwnd,
+        IntPtr rect,
+        [MarshalAs(UnmanagedType.Bool)] bool erase);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetFocus();

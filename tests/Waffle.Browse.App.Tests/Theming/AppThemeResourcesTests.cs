@@ -41,6 +41,52 @@ internal static class AppThemeResourcesTests
         }
     }
 
+    public static void SavedThemeIsAppliedBeforeWindowVisualTreeIsCreated()
+    {
+        var code = File.ReadAllText(FindRepositoryFile(@"src\Waffle.Browse.App\MainWindow.xaml.cs"));
+        var applyIndex = code.IndexOf(
+            "AppThemeResources.Apply(Application.Current.Resources, settings.Theme);",
+            StringComparison.Ordinal);
+        var initializeIndex = code.IndexOf("InitializeComponent();", StringComparison.Ordinal);
+
+        if (applyIndex < 0 || initializeIndex < 0 || applyIndex >= initializeIndex)
+        {
+            throw new InvalidOperationException(
+                "The saved theme must be applied before WPF creates the main window visual tree.");
+        }
+    }
+
+    public static void NativeCompositionBackgroundTracksWindowTheme()
+    {
+        var code = File.ReadAllText(FindRepositoryFile(@"src\Waffle.Browse.App\MainWindow.xaml.cs"));
+        var requiredFragments = new[]
+        {
+            "ApplyNativeWindowTheme(settings.Theme);",
+            "HwndSource.FromHwnd(windowHandle)?.CompositionTarget",
+            "compositionTarget.BackgroundColor = backgroundBrush.Color;"
+        };
+
+        if (requiredFragments.Any(fragment => !code.Contains(fragment, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException(
+                "The native composition background must match the active WPF window theme.");
+        }
+    }
+
+    public static void ClosingHidesWindowBeforeNativeShellTeardown()
+    {
+        var code = File.ReadAllText(FindRepositoryFile(@"src\Waffle.Browse.App\MainWindow.xaml.cs"));
+        var closingIndex = code.IndexOf("private void OnClosing", StringComparison.Ordinal);
+        var hideIndex = code.IndexOf("Hide();", closingIndex, StringComparison.Ordinal);
+        var disposeIndex = code.IndexOf("panelControl.Dispose();", closingIndex, StringComparison.Ordinal);
+
+        if (closingIndex < 0 || hideIndex < 0 || disposeIndex < 0 || hideIndex >= disposeIndex)
+        {
+            throw new InvalidOperationException(
+                "The window must be hidden before native Explorer hosts are disposed during shutdown.");
+        }
+    }
+
     private static string FindRepositoryFile(string relativePath)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

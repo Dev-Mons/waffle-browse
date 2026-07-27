@@ -46,6 +46,8 @@ var tests = new (string Name, Action Run)[]
     ("Shell initial folder settings do not include full row selection", ShellFolderViewSettingsTests.InitialFolderSettingsDoNotIncludeFullRowSelection),
     ("Shell current folder flags enable full row selection", ShellFolderViewSettingsTests.CurrentFolderFlagsEnableFullRowSelection),
     ("Shell host fills its final native client bounds on initial layout", ShellExplorerHostSizingTests.InitialLayoutResynchronizesNativeBrowserBounds),
+    ("Shell host paints the active theme before browser content", ShellExplorerHostSizingTests.ThemeBackgroundFillsNativeHostBeforeBrowserPaint),
+    ("Shell host resolves its GDI background brush entry point", ShellExplorerHostSizingTests.ThemeBackgroundUsesGdiBrushEntryPoint),
     ("Shell view activation uses in-place then focused state", ShellViewActivationManagerTests.ActivateWithFocusUsesInPlaceThenFocusedShellViewState),
     ("Shell view activation ignores COM failures", ShellViewActivationManagerTests.ActivateWithFocusIgnoresComFailures),
     ("Shell view activation treats failed HRESULT as failure", ShellViewActivationManagerTests.ActivateWithFocusTreatsFailedHresultAsFailure),
@@ -76,6 +78,9 @@ var tests = new (string Name, Action Run)[]
     ("App theme resources apply dark theme brushes", AppThemeResourcesTests.ApplyDarkThemeUpdatesCoreBrushes),
     ("App theme resources apply light shell host background", AppThemeResourcesTests.ApplyLightThemeUsesLightShellHostBackground),
     ("App default resources use light shell host background", AppThemeResourcesTests.AppDefaultResourcesUseLightShellHostBackground),
+    ("Saved theme is applied before the main window visual tree", AppThemeResourcesTests.SavedThemeIsAppliedBeforeWindowVisualTreeIsCreated),
+    ("Native composition background follows the window theme", AppThemeResourcesTests.NativeCompositionBackgroundTracksWindowTheme),
+    ("Closing hides the window before native shell teardown", AppThemeResourcesTests.ClosingHidesWindowBeforeNativeShellTeardown),
 };
 
 var failed = 0;

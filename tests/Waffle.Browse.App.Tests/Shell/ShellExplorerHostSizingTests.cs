@@ -1,4 +1,7 @@
 using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using Waffle.Browse.App.Shell;
 
 namespace Waffle.Browse.App.Tests.Shell;
 
@@ -19,6 +22,51 @@ internal static class ShellExplorerHostSizingTests
         {
             throw new InvalidOperationException(
                 "The native Explorer view must be resized from the final host client rectangle during initial layout and later native resizes.");
+        }
+    }
+
+    public static void ThemeBackgroundFillsNativeHostBeforeBrowserPaint()
+    {
+        var code = File.ReadAllText(FindRepositoryFile(@"src\Waffle.Browse.App\Shell\ShellExplorerHost.cs"));
+        var requiredFragments = new[]
+        {
+            "msg == WmEraseBackground",
+            "PaintHostBackground(wParam)",
+            "currentTheme == UiTheme.Dark",
+            "FillRect(deviceContext, ref bounds, brush)"
+        };
+
+        if (requiredFragments.Any(fragment => !code.Contains(fragment, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException(
+                "The native Explorer host must erase with the active theme while browser content is unavailable.");
+        }
+    }
+
+    public static void ThemeBackgroundUsesGdiBrushEntryPoint()
+    {
+        var method = typeof(ShellExplorerHost).GetMethod(
+            "CreateSolidBrush",
+            BindingFlags.NonPublic | BindingFlags.Static);
+        var import = method?.GetCustomAttribute<DllImportAttribute>();
+
+        if (import is null
+            || !string.Equals(import.Value, "gdi32.dll", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException("CreateSolidBrush must be imported from gdi32.dll.");
+        }
+
+        var library = NativeLibrary.Load(import.Value);
+        try
+        {
+            if (!NativeLibrary.TryGetExport(library, "CreateSolidBrush", out _))
+            {
+                throw new InvalidOperationException("The native CreateSolidBrush entry point could not be resolved.");
+            }
+        }
+        finally
+        {
+            NativeLibrary.Free(library);
         }
     }
 
