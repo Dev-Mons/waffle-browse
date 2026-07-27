@@ -70,6 +70,36 @@ internal static class ShellExplorerHostSizingTests
         }
     }
 
+    public static void NativeBrowserWaitsForThemedViewBeforeReveal()
+    {
+        var code = File.ReadAllText(FindRepositoryFile(@"src\Waffle.Browse.App\Shell\ShellExplorerHost.cs"));
+        var createWindowStart = code.IndexOf("hostWindow = CreateWindowEx(", StringComparison.Ordinal);
+        var createWindowEnd = code.IndexOf("if (hostWindow == IntPtr.Zero)", createWindowStart, StringComparison.Ordinal);
+        if (createWindowStart < 0 || createWindowEnd < 0)
+        {
+            throw new InvalidOperationException("Could not find native Explorer host creation.");
+        }
+
+        var createWindowCode = code[createWindowStart..createWindowEnd];
+        var requiredFragments = new[]
+        {
+            "isInitialViewCreated = true;",
+            "isInitialNavigationComplete = true;",
+            "CreateBrowserCover(bounds);",
+            "BrowserCoverFramesAfterHostShow = 4",
+            "ShowWindow(hostWindow, SwShowNoActivate)",
+            "CompositionTarget.Rendering += OnBrowserRevealFrame;",
+            "ShowWindow(browserCoverWindow, SwHide)"
+        };
+
+        if (createWindowCode.Contains("WsVisible", StringComparison.Ordinal)
+            || requiredFragments.Any(fragment => !code.Contains(fragment, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException(
+                "The native Explorer browser must paint behind a themed cover before that cover is removed.");
+        }
+    }
+
     private static string FindRepositoryFile(string relativePath)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

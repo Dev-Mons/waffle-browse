@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private const int WmSysKeyDown = 0x0104;
     private const int WmSetFocus = 0x0007;
     private const int WmKillFocus = 0x0008;
+    private const int WmEraseBackground = 0x0014;
     private const int WmMouseActivate = 0x0021;
     private const int WmLButtonDown = 0x0201;
     private const int WmLButtonUp = 0x0202;
@@ -71,6 +72,7 @@ public partial class MainWindow : Window
     private DockDragPayload? activeDragPayload;
     private DockDropPreview? activeDropPreview;
     private readonly Dictionary<Guid, ExplorerPanelControl> panelControlsById = [];
+    private HwndSource? windowSource;
 
     public MainWindow()
     {
@@ -82,6 +84,9 @@ public partial class MainWindow : Window
         // Apply the saved palette before WPF creates the window visual tree.
         // Otherwise App.xaml's light defaults can be composed for one frame.
         AppThemeResources.Apply(Application.Current.Resources, settings.Theme);
+        // UxTheme's process preference must be set before the first HWND exists.
+        // Applying it from SourceInitialized is already too late for window chrome.
+        windowNativeThemeApplier.Prepare(settings.Theme);
         layoutState = layoutService.CreateDefault(fallbackPath);
         waffleFileSearchProvider = new WaffleFileSearchProvider(
             new RecursiveFileIndexSource(),
@@ -130,6 +135,8 @@ public partial class MainWindow : Window
         // Stop presenting the HWND before native Explorer children are torn down.
         // Their destruction can otherwise expose a light system background.
         Hide();
+        windowSource?.RemoveHook(OnWindowMessage);
+        windowSource = null;
         nativeFocusEventTracer.Dispose();
         searchDebounceTimer.Stop();
         foreach (var panelControl in panelControlsById.Values)
@@ -160,6 +167,8 @@ public partial class MainWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
+        windowSource = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+        windowSource?.AddHook(OnWindowMessage);
         ApplyNativeWindowTheme(settings.Theme);
 
         if (!shouldRestoreMaximized)
@@ -172,6 +181,52 @@ public partial class MainWindow : Window
         lastNonMinimizedWindowState = WindowState.Maximized;
         WindowState = WindowState.Maximized;
         shouldRestoreMaximized = false;
+    }
+
+    private IntPtr OnWindowMessage(
+        IntPtr window,
+        int message,
+        IntPtr wParam,
+        IntPtr lParam,
+        ref bool handled)
+    {
+        if (message == WmEraseBackground
+            && PaintNativeWindowBackground(window, wParam))
+        {
+            handled = true;
+            return new IntPtr(1);
+        }
+
+        return IntPtr.Zero;
+    }
+
+    private static bool PaintNativeWindowBackground(IntPtr window, IntPtr deviceContext)
+    {
+        if (window == IntPtr.Zero
+            || deviceContext == IntPtr.Zero
+            || !GetClientRect(window, out var bounds)
+            || Application.Current.Resources[AppThemeResources.WindowBackgroundBrushKey]
+                is not System.Windows.Media.SolidColorBrush backgroundBrush)
+        {
+            return false;
+        }
+
+        var color = backgroundBrush.Color;
+        var colorRef = color.R | (color.G << 8) | (color.B << 16);
+        var nativeBrush = CreateSolidBrush(colorRef);
+        if (nativeBrush == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        try
+        {
+            return FillRect(deviceContext, ref bounds, nativeBrush) != 0;
+        }
+        finally
+        {
+            _ = DeleteObject(nativeBrush);
+        }
     }
 
     private void RestoreWindowPlacement()
@@ -1664,6 +1719,20 @@ public partial class MainWindow : Window
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetCursorPos(out NativePoint lpPoint);
 
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetClientRect(IntPtr hWnd, out NativeRect lpRect);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateSolidBrush(int color);
+
+    [DllImport("user32.dll")]
+    private static extern int FillRect(IntPtr hdc, ref NativeRect rect, IntPtr brush);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(IntPtr objectHandle);
+
     private sealed record GridPlacement(int Row, int Column, int RowSpan, int ColumnSpan);
 
     [StructLayout(LayoutKind.Sequential)]
@@ -1671,5 +1740,14 @@ public partial class MainWindow : Window
     {
         public int X;
         public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
     }
 }

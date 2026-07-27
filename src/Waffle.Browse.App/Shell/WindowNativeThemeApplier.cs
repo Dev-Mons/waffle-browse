@@ -16,6 +16,11 @@ public sealed class WindowNativeThemeApplier
         this.nativeThemeApplier = nativeThemeApplier;
     }
 
+    public void Prepare(UiTheme theme)
+    {
+        nativeThemeApplier.Prepare(theme);
+    }
+
     public void Apply(IntPtr windowHandle, UiTheme theme)
     {
         if (windowHandle == IntPtr.Zero)

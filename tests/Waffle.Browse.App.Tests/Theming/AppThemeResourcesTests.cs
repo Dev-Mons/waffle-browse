@@ -48,11 +48,32 @@ internal static class AppThemeResourcesTests
             "AppThemeResources.Apply(Application.Current.Resources, settings.Theme);",
             StringComparison.Ordinal);
         var initializeIndex = code.IndexOf("InitializeComponent();", StringComparison.Ordinal);
+        var nativePrepareIndex = code.IndexOf(
+            "windowNativeThemeApplier.Prepare(settings.Theme);",
+            StringComparison.Ordinal);
 
-        if (applyIndex < 0 || initializeIndex < 0 || applyIndex >= initializeIndex)
+        if (applyIndex < 0
+            || nativePrepareIndex < 0
+            || initializeIndex < 0
+            || applyIndex >= initializeIndex
+            || nativePrepareIndex >= initializeIndex)
         {
             throw new InvalidOperationException(
-                "The saved theme must be applied before WPF creates the main window visual tree.");
+                "The saved WPF and native themes must be applied before the main window visual tree is created.");
+        }
+    }
+
+    public static void MainWindowShowsThemedWpfSurfaceImmediately()
+    {
+        var xaml = File.ReadAllText(FindRepositoryFile(@"src\Waffle.Browse.App\MainWindow.xaml"));
+        var code = File.ReadAllText(FindRepositoryFile(@"src\Waffle.Browse.App\MainWindow.xaml.cs"));
+
+        if (xaml.Contains("ContentRendered=\"OnContentRendered\"", StringComparison.Ordinal)
+            || xaml.Contains("Opacity=\"0\"", StringComparison.Ordinal)
+            || code.Contains("OnStartupFrameRendering", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "The themed WPF surface must remain opaque while only native Explorer children wait to be revealed.");
         }
     }
 
@@ -70,6 +91,25 @@ internal static class AppThemeResourcesTests
         {
             throw new InvalidOperationException(
                 "The native composition background must match the active WPF window theme.");
+        }
+    }
+
+    public static void NativeWindowErasesWithThemeBeforeFirstWpfFrame()
+    {
+        var code = File.ReadAllText(FindRepositoryFile(@"src\Waffle.Browse.App\MainWindow.xaml.cs"));
+        var requiredFragments = new[]
+        {
+            "windowSource?.AddHook(OnWindowMessage);",
+            "message == WmEraseBackground",
+            "PaintNativeWindowBackground(window, wParam)",
+            "AppThemeResources.WindowBackgroundBrushKey",
+            "FillRect(deviceContext, ref bounds, nativeBrush)"
+        };
+
+        if (requiredFragments.Any(fragment => !code.Contains(fragment, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException(
+                "The main HWND must erase its client area with the active theme before WPF composes its first frame.");
         }
     }
 

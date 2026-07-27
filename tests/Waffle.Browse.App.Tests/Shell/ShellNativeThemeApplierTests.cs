@@ -19,6 +19,17 @@ internal static class ShellNativeThemeApplierTests
         api.AssertThemeApplied(child, "DarkMode_Explorer", true);
     }
 
+    public static void PrepareDarkThemeBeforeWindowCreation()
+    {
+        var api = new RecordingNativeThemeApi([]);
+        var applier = new ShellNativeThemeApplier(api);
+
+        applier.Prepare(UiTheme.Dark);
+
+        api.AssertProcessDarkMode(true);
+        api.AssertNoWindowThemeApplied();
+    }
+
     public static void ApplyLightThemeRestoresExplorerTheme()
     {
         var root = new IntPtr(300);
@@ -176,6 +187,17 @@ internal static class ShellNativeThemeApplierTests
                 || redrawCalls.Contains(window))
             {
                 throw new InvalidOperationException($"Expected no theme calls for {window}.");
+            }
+        }
+
+        public void AssertNoWindowThemeApplied()
+        {
+            if (allowDarkModeCalls.Count != 0
+                || themeCalls.Count != 0
+                || immersiveCalls.Count != 0
+                || redrawCalls.Count != 0)
+            {
+                throw new InvalidOperationException("Expected process preparation without window theme calls.");
             }
         }
     }

@@ -16,6 +16,16 @@ internal static class WindowNativeThemeApplierTests
         nativeThemeApplier.AssertApplied(handle, UiTheme.Dark);
     }
 
+    public static void PrepareThemesProcessBeforeWindowCreation()
+    {
+        var nativeThemeApplier = new RecordingNativeThemeApplier();
+        var applier = new WindowNativeThemeApplier(nativeThemeApplier);
+
+        applier.Prepare(UiTheme.Dark);
+
+        nativeThemeApplier.AssertPrepared(UiTheme.Dark);
+    }
+
     public static void ApplySkipsWindowWithoutHandle()
     {
         var nativeThemeApplier = new RecordingNativeThemeApplier();
@@ -29,6 +39,12 @@ internal static class WindowNativeThemeApplierTests
     private sealed class RecordingNativeThemeApplier : INativeThemeApplier
     {
         private readonly List<(IntPtr Root, UiTheme Theme)> calls = [];
+        private readonly List<UiTheme> preparedThemes = [];
+
+        public void Prepare(UiTheme theme)
+        {
+            preparedThemes.Add(theme);
+        }
 
         public void Apply(IntPtr root, UiTheme theme)
         {
@@ -48,6 +64,14 @@ internal static class WindowNativeThemeApplierTests
             if (calls.Count != 0)
             {
                 throw new InvalidOperationException("Expected no native theme apply calls.");
+            }
+        }
+
+        public void AssertPrepared(UiTheme theme)
+        {
+            if (!preparedThemes.Contains(theme))
+            {
+                throw new InvalidOperationException($"Expected process preparation for {theme}.");
             }
         }
     }

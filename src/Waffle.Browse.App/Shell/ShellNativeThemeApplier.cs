@@ -5,6 +5,8 @@ namespace Waffle.Browse.App.Shell;
 
 public interface INativeThemeApplier
 {
+    void Prepare(UiTheme theme);
+
     void Apply(IntPtr root, UiTheme theme);
 }
 
@@ -53,6 +55,13 @@ public sealed class ShellNativeThemeApplier : INativeThemeApplier
         this.includeDescendants = includeDescendants;
     }
 
+    public void Prepare(UiTheme theme)
+    {
+        var immersiveDarkModeEnabled = theme == UiTheme.Dark;
+        TryApply(() => nativeApi.SetPreferredAppMode(immersiveDarkModeEnabled));
+        TryApply(nativeApi.RefreshImmersiveColorPolicy);
+    }
+
     public void Apply(IntPtr root, UiTheme theme)
     {
         if (root == IntPtr.Zero)
@@ -63,8 +72,7 @@ public sealed class ShellNativeThemeApplier : INativeThemeApplier
         var themeName = theme == UiTheme.Dark ? DarkExplorerThemeName : LightExplorerThemeName;
         var immersiveDarkModeEnabled = theme == UiTheme.Dark;
 
-        TryApply(() => nativeApi.SetPreferredAppMode(immersiveDarkModeEnabled));
-        TryApply(nativeApi.RefreshImmersiveColorPolicy);
+        Prepare(theme);
 
         var windows = includeDescendants
             ? nativeApi.EnumerateSelfAndDescendants(root)

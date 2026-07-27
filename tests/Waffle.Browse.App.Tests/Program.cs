@@ -14,6 +14,7 @@ var tests = new (string Name, Action Run)[]
     ("Search focus starts current folder indexing", MainWindowSearchToolbarTests.SearchFocusStartsCurrentFolderIndexing),
     ("Late search response cannot replace latest search", LatestSearchRequestCoordinatorTests.LateResponseCannotReplaceLatestSearch),
     ("Shell native theme applies dark theme to root and descendants", ShellNativeThemeApplierTests.ApplyDarkThemeThemesRootAndDescendants),
+    ("Shell native theme prepares dark mode before window creation", ShellNativeThemeApplierTests.PrepareDarkThemeBeforeWindowCreation),
     ("Shell native theme restores Explorer theme for light mode", ShellNativeThemeApplierTests.ApplyLightThemeRestoresExplorerTheme),
     ("Shell native light theme forces shell windows to refresh theme", ShellNativeThemeApplierTests.ApplyLightThemeForcesShellWindowsToRefreshTheme),
     ("Shell native theme can skip descendant shell windows", ShellNativeThemeApplierTests.ApplyCanSkipDescendantShellWindows),
@@ -48,6 +49,7 @@ var tests = new (string Name, Action Run)[]
     ("Shell host fills its final native client bounds on initial layout", ShellExplorerHostSizingTests.InitialLayoutResynchronizesNativeBrowserBounds),
     ("Shell host paints the active theme before browser content", ShellExplorerHostSizingTests.ThemeBackgroundFillsNativeHostBeforeBrowserPaint),
     ("Shell host resolves its GDI background brush entry point", ShellExplorerHostSizingTests.ThemeBackgroundUsesGdiBrushEntryPoint),
+    ("Shell host waits for the themed browser view before reveal", ShellExplorerHostSizingTests.NativeBrowserWaitsForThemedViewBeforeReveal),
     ("Shell view activation uses in-place then focused state", ShellViewActivationManagerTests.ActivateWithFocusUsesInPlaceThenFocusedShellViewState),
     ("Shell view activation ignores COM failures", ShellViewActivationManagerTests.ActivateWithFocusIgnoresComFailures),
     ("Shell view activation treats failed HRESULT as failure", ShellViewActivationManagerTests.ActivateWithFocusTreatsFailedHresultAsFailure),
@@ -60,6 +62,7 @@ var tests = new (string Name, Action Run)[]
     ("Native shell drag skips selection sync", NativeShellSelectionGestureTrackerTests.DragSkipsSelectionSync),
     ("Native shell cross-panel release skips selection sync", NativeShellSelectionGestureTrackerTests.ReleaseInAnotherPanelSkipsSelectionSync),
     ("Window native theme applies to resolved window handle", WindowNativeThemeApplierTests.ApplyThemesResolvedWindowHandle),
+    ("Window native theme prepares process before window creation", WindowNativeThemeApplierTests.PrepareThemesProcessBeforeWindowCreation),
     ("Window native theme skips windows without handle", WindowNativeThemeApplierTests.ApplySkipsWindowWithoutHandle),
     ("Explorer panel recreates shell host when theme changes", ExplorerPanelControlThemeTests.ApplyThemeRecreatesShellHostWhenThemeChanges),
     ("Explorer panel keeps shell host when theme stays same", ExplorerPanelControlThemeTests.ApplyThemeKeepsShellHostWhenThemeStaysSame),
@@ -79,7 +82,9 @@ var tests = new (string Name, Action Run)[]
     ("App theme resources apply light shell host background", AppThemeResourcesTests.ApplyLightThemeUsesLightShellHostBackground),
     ("App default resources use light shell host background", AppThemeResourcesTests.AppDefaultResourcesUseLightShellHostBackground),
     ("Saved theme is applied before the main window visual tree", AppThemeResourcesTests.SavedThemeIsAppliedBeforeWindowVisualTreeIsCreated),
+    ("Main window shows its themed WPF surface immediately", AppThemeResourcesTests.MainWindowShowsThemedWpfSurfaceImmediately),
     ("Native composition background follows the window theme", AppThemeResourcesTests.NativeCompositionBackgroundTracksWindowTheme),
+    ("Native window erases with the theme before the first WPF frame", AppThemeResourcesTests.NativeWindowErasesWithThemeBeforeFirstWpfFrame),
     ("Closing hides the window before native shell teardown", AppThemeResourcesTests.ClosingHidesWindowBeforeNativeShellTeardown),
 };
 

@@ -23,6 +23,12 @@ public sealed class ShellExplorerHost : HwndHost
     private const int WmSize = 0x0005;
     private const int WmSetFocus = 0x0007;
     private const int WmEraseBackground = 0x0014;
+    private const int WmControlColorStatic = 0x0138;
+    private const int SwHide = 0;
+    private const int SwShowNoActivate = 4;
+    private const int BrowserCoverFramesAfterHostShow = 4;
+    private const uint SetWindowPositionNoActivate = 0x0010;
+    private const uint SetWindowPositionShowWindow = 0x0040;
     private const uint SvgioSelection = 0x1;
 
     private IExplorerBrowser? browser;
@@ -33,8 +39,16 @@ public sealed class ShellExplorerHost : HwndHost
     private uint browserEventsCookie;
     private IntPtr hostWindow;
     private IntPtr shellViewWindow;
+    private IntPtr browserCoverWindow;
+    private IntPtr browserCoverBrush;
     private string pendingPath;
     private UiTheme currentTheme = UiTheme.Light;
+    private bool isInitialViewCreated;
+    private bool isInitialNavigationComplete;
+    private bool isBrowserRevealScheduled;
+    private bool isBrowserVisible;
+    private bool isBrowserCoverVisible;
+    private int browserRevealFramesRemaining;
 
     public ShellExplorerHost(string initialPath)
     {
@@ -215,7 +229,9 @@ public sealed class ShellExplorerHost : HwndHost
             0,
             "static",
             string.Empty,
-            WsChild | WsVisible | WsClipSiblings | WsClipChildren,
+            // Keep the native browser hidden until its shell view has inherited
+            // the process theme and completed its first navigation.
+            WsChild | WsClipSiblings | WsClipChildren,
             0,
             0,
             initialBounds.Right,
@@ -239,6 +255,7 @@ public sealed class ShellExplorerHost : HwndHost
         };
         createdBrowser.Initialize(hostWindow, ref bounds, ref settings);
         browser = createdBrowser;
+        CreateBrowserCover(bounds);
         SynchronizeBrowserBounds();
         ApplyCurrentFolderViewFlags();
         browserEvents = new ExplorerBrowserEvents(OnBrowserNavigationCompleted, OnBrowserViewCreated);
@@ -265,6 +282,10 @@ public sealed class ShellExplorerHost : HwndHost
 
     protected override void DestroyWindowCore(HandleRef hwnd)
     {
+        System.Windows.Media.CompositionTarget.Rendering -= OnBrowserRevealFrame;
+        isBrowserRevealScheduled = false;
+        isBrowserVisible = false;
+        isBrowserCoverVisible = false;
         shellViewWindow = IntPtr.Zero;
         if (browser is not null)
         {
@@ -280,6 +301,18 @@ public sealed class ShellExplorerHost : HwndHost
             browserEvents = null;
         }
 
+        if (browserCoverWindow != IntPtr.Zero)
+        {
+            DestroyWindow(browserCoverWindow);
+            browserCoverWindow = IntPtr.Zero;
+        }
+
+        if (browserCoverBrush != IntPtr.Zero)
+        {
+            _ = DeleteObject(browserCoverBrush);
+            browserCoverBrush = IntPtr.Zero;
+        }
+
         if (hostWindow != IntPtr.Zero)
         {
             DestroyWindow(hostWindow);
@@ -289,6 +322,16 @@ public sealed class ShellExplorerHost : HwndHost
 
     protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (hwnd == hostWindow
+            && msg == WmControlColorStatic
+            && lParam == browserCoverWindow
+            && browserCoverBrush != IntPtr.Zero)
+        {
+            _ = SetBackgroundColor(wParam, ResolveHostBackgroundColorRef());
+            handled = true;
+            return browserCoverBrush;
+        }
+
         if (hwnd == hostWindow
             && msg == WmEraseBackground
             && PaintHostBackground(wParam))
@@ -320,9 +363,7 @@ public sealed class ShellExplorerHost : HwndHost
             return false;
         }
 
-        var color = currentTheme == UiTheme.Dark
-            ? 0x00121617 // COLORREF for #171612
-            : 0x00FFFFFF; // COLORREF for #FFFFFF
+        var color = ResolveHostBackgroundColorRef();
         var brush = CreateSolidBrush(color);
         if (brush == IntPtr.Zero)
         {
@@ -337,6 +378,44 @@ public sealed class ShellExplorerHost : HwndHost
         {
             _ = DeleteObject(brush);
         }
+    }
+
+    private int ResolveHostBackgroundColorRef()
+    {
+        return currentTheme == UiTheme.Dark
+            ? 0x00121617 // COLORREF for #171612
+            : 0x00FFFFFF; // COLORREF for #FFFFFF
+    }
+
+    private void CreateBrowserCover(NativeRect bounds)
+    {
+        browserCoverBrush = CreateSolidBrush(ResolveHostBackgroundColorRef());
+        browserCoverWindow = CreateWindowEx(
+            0,
+            "static",
+            string.Empty,
+            WsChild | WsVisible | WsClipSiblings,
+            0,
+            0,
+            Math.Max(bounds.Right - bounds.Left, 1),
+            Math.Max(bounds.Bottom - bounds.Top, 1),
+            hostWindow,
+            IntPtr.Zero,
+            IntPtr.Zero,
+            IntPtr.Zero);
+
+        if (browserCoverWindow == IntPtr.Zero)
+        {
+            if (browserCoverBrush != IntPtr.Zero)
+            {
+                _ = DeleteObject(browserCoverBrush);
+                browserCoverBrush = IntPtr.Zero;
+            }
+
+            throw new InvalidOperationException("Could not create the Explorer startup cover window.");
+        }
+
+        isBrowserCoverVisible = true;
     }
 
     protected override bool TabIntoCore(TraversalRequest request)
@@ -364,6 +443,17 @@ public sealed class ShellExplorerHost : HwndHost
 
         var bounds = GetHostClientBounds(new NativeRect(0, 0, 1, 1));
         browser.SetRect(IntPtr.Zero, ref bounds);
+        if (browserCoverWindow != IntPtr.Zero && isBrowserCoverVisible)
+        {
+            _ = SetWindowPos(
+                browserCoverWindow,
+                IntPtr.Zero,
+                0,
+                0,
+                Math.Max(bounds.Right - bounds.Left, 1),
+                Math.Max(bounds.Bottom - bounds.Top, 1),
+                SetWindowPositionNoActivate | SetWindowPositionShowWindow);
+        }
     }
 
     private NativeRect GetInitialBrowserBounds()
@@ -426,6 +516,8 @@ public sealed class ShellExplorerHost : HwndHost
         ApplyFolderSettings();
         ApplyCurrentFolderViewFlags();
         ActivateShellViewWithFocus();
+        isInitialNavigationComplete = true;
+        ScheduleBrowserReveal();
         var path = PathFromPidl(pidl);
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -440,11 +532,55 @@ public sealed class ShellExplorerHost : HwndHost
     {
         ApplyFolderSettings();
         ApplyCurrentFolderViewFlags();
+        isInitialViewCreated = true;
+        ScheduleBrowserReveal();
         if (view is IShellView shellView)
         {
             CaptureShellViewWindow(shellView);
             ActivateShellViewWithFocus(shellView);
         }
+    }
+
+    private void ScheduleBrowserReveal()
+    {
+        if (isBrowserVisible
+            || isBrowserRevealScheduled
+            || !isInitialViewCreated
+            || !isInitialNavigationComplete
+            || hostWindow == IntPtr.Zero)
+        {
+            return;
+        }
+
+        // Let Explorer paint its light initialization frame behind a native
+        // theme-colored cover, then remove only the cover after DWM has had
+        // enough frames to compose the real themed view.
+        _ = InvalidateRect(browserCoverWindow, IntPtr.Zero, erase: true);
+        _ = UpdateWindow(browserCoverWindow);
+        _ = ShowWindow(hostWindow, SwShowNoActivate);
+        isBrowserVisible = true;
+        browserRevealFramesRemaining = BrowserCoverFramesAfterHostShow;
+        isBrowserRevealScheduled = true;
+        System.Windows.Media.CompositionTarget.Rendering += OnBrowserRevealFrame;
+    }
+
+    private void OnBrowserRevealFrame(object? sender, EventArgs e)
+    {
+        browserRevealFramesRemaining--;
+        if (browserRevealFramesRemaining > 0)
+        {
+            return;
+        }
+
+        System.Windows.Media.CompositionTarget.Rendering -= OnBrowserRevealFrame;
+        isBrowserRevealScheduled = false;
+        if (hostWindow == IntPtr.Zero || browserCoverWindow == IntPtr.Zero)
+        {
+            return;
+        }
+
+        _ = ShowWindow(browserCoverWindow, SwHide);
+        isBrowserCoverVisible = false;
     }
 
     private bool ActivateShellViewWithFocus(IShellView shellView)
@@ -580,6 +716,21 @@ public sealed class ShellExplorerHost : HwndHost
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyWindow(IntPtr hwnd);
 
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr hwnd, int command);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(
+        IntPtr hwnd,
+        IntPtr insertAfter,
+        int x,
+        int y,
+        int width,
+        int height,
+        uint flags);
+
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetClientRect(IntPtr hwnd, out NativeRect rect);
@@ -600,6 +751,13 @@ public sealed class ShellExplorerHost : HwndHost
         IntPtr hwnd,
         IntPtr rect,
         [MarshalAs(UnmanagedType.Bool)] bool erase);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UpdateWindow(IntPtr hwnd);
+
+    [DllImport("gdi32.dll", EntryPoint = "SetBkColor")]
+    private static extern int SetBackgroundColor(IntPtr hdc, int color);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetFocus();
