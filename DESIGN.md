@@ -131,6 +131,9 @@ The workspace uses 4px between panels and approximately 6px at the outer window 
 - Hover uses a low-contrast warm surface.
 - Tabs keep compact horizontal padding and expose close through a standard Windows close glyph.
 - The add-tab action is always visible at the end of the strip.
+- Dragging within a tab strip shows a 2px insertion line and reorders tabs at that position.
+- Dragging to another visible panel's tab strip moves the tab to that insertion position.
+- Tab dragging never creates a panel split; users choose panel layouts explicitly from the preset group.
 
 ### Navigation and address bar
 

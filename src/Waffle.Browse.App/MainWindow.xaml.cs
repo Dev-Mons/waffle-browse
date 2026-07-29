@@ -8,7 +8,6 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using Waffle.Browse.App.Diagnostics;
 using Waffle.Browse.App.Controls;
-using Waffle.Browse.App.Docking;
 using Waffle.Browse.App.Settings;
 using Waffle.Browse.App.Search;
 using Waffle.Browse.App.Shell;
@@ -51,7 +50,6 @@ public partial class MainWindow : Window
     private const int XButton2 = 0x0002;
 
     private readonly DockLayoutService layoutService = new();
-    private readonly DockDropHitTester dropHitTester = new();
     private readonly DockDropTargetResolver dropTargetResolver = new();
     private readonly DockLayoutStore layoutStore;
     private readonly UiSettingsStore settingsStore;
@@ -69,8 +67,6 @@ public partial class MainWindow : Window
     private bool isUpdatingSearchBox;
     private bool shouldRestoreMaximized;
     private WindowState lastNonMinimizedWindowState = WindowState.Normal;
-    private DockDragPayload? activeDragPayload;
-    private DockDropPreview? activeDropPreview;
     private readonly Dictionary<Guid, ExplorerPanelControl> panelControlsById = [];
     private HwndSource? windowSource;
 
@@ -114,9 +110,6 @@ public partial class MainWindow : Window
                     window,
                     $"objectId={objectId};childId={childId}"),
                 DispatcherPriority.Background));
-        DockPreviewOverlay.DragPointerMoved += OnWorkspaceDragOver;
-        DockPreviewOverlay.DragDropped += OnWorkspaceDrop;
-        DockPreviewOverlay.DragPointerLeft += OnWorkspaceDragLeave;
         ComponentDispatcher.ThreadFilterMessage += OnThreadFilterMessage;
     }
 
@@ -617,7 +610,6 @@ public partial class MainWindow : Window
 
     private void RenderLayout()
     {
-        DockPreviewOverlay.EndDragCapture();
         foreach (var panelControl in panelControlsById.Values)
         {
             panelControl.Dispose();
@@ -679,9 +671,7 @@ public partial class MainWindow : Window
         control.TabOpenRequested += OnTabOpenRequested;
         control.TabSelected += OnTabSelected;
         control.PanelFocusRequested += OnPanelFocusRequested;
-        control.TabDragStarted += OnTabDragStarted;
-        control.TabDragOverPanel += OnTabDragOverPanel;
-        control.TabDroppedOnPanel += OnTabDroppedOnPanel;
+        control.TabMoveRequested += OnTabMoveRequested;
         control.TabDragCompleted += OnTabDragCompleted;
         control.SearchResultActionRequested += OnSearchResultActionRequested;
         control.SearchStatusChanged += OnSearchStatusChanged;
@@ -1220,91 +1210,29 @@ public partial class MainWindow : Window
         ApplyState(nextState, null);
     }
 
-    private void OnTabDragStarted(object? sender, TabDragStartedEventArgs e)
+    private void OnTabMoveRequested(object? sender, TabMoveRequestedEventArgs e)
     {
-        activeDragPayload = e.Payload;
-        SetShellHostsVisible(false);
-        DockPreviewOverlay.BeginDragCapture();
-    }
+        var result = layoutService.MoveTab(
+            layoutState,
+            e.Payload.SourcePanelId,
+            e.Payload.TabId,
+            e.TargetPanelId,
+            e.TargetIndex);
+        if (!result.Accepted)
+        {
+            SetStatus(result.Reason ?? "탭 위치를 이동할 수 없습니다.");
+            return;
+        }
 
-    private void OnTabDragOverPanel(object? sender, TabDragPointerEventArgs e)
-    {
-        activeDropPreview = CreateDropPreview(e.Payload, e.TargetElement.TranslatePoint(e.PointerInPanel, WorkspaceRoot));
-        ShowOrClearActivePreview();
-    }
-
-    private void OnTabDroppedOnPanel(object? sender, TabDragPointerEventArgs e)
-    {
-        var workspacePointer = e.TargetElement.TranslatePoint(e.PointerInPanel, WorkspaceRoot);
-        CommitDrop(e.Payload, CreateDropPreview(e.Payload, workspacePointer));
-    }
-
-    private void OnWorkspaceDragOver(object? sender, DockOverlayDragEventArgs e)
-    {
-        activeDragPayload = e.Payload;
-        var workspacePointer = DockPreviewOverlay.TranslatePoint(e.PointerInOverlay, WorkspaceRoot);
-        activeDropPreview = CreateDropPreview(e.Payload, workspacePointer);
-        ShowOrClearActivePreview();
-    }
-
-    private void OnWorkspaceDrop(object? sender, DockOverlayDragEventArgs e)
-    {
-        var workspacePointer = DockPreviewOverlay.TranslatePoint(e.PointerInOverlay, WorkspaceRoot);
-        CommitDrop(e.Payload, CreateDropPreview(e.Payload, workspacePointer));
-    }
-
-    private void OnWorkspaceDragLeave(object? sender, EventArgs e)
-    {
-        activeDropPreview = null;
-        DockPreviewOverlay.ClearPreview();
+        ApplyLayout(result.State, "탭 위치를 이동했습니다.");
     }
 
     private void OnTabDragCompleted(object? sender, EventArgs e)
     {
-        activeDragPayload = null;
-        activeDropPreview = null;
-        DockPreviewOverlay.EndDragCapture();
-        SetShellHostsVisible(true);
-    }
-
-    private void CommitDrop(DockDragPayload payload, DockDropPreview? preview)
-    {
-        DockPreviewOverlay.EndDragCapture();
-        SetShellHostsVisible(true);
-        activeDragPayload = null;
-        activeDropPreview = null;
-
-        if (preview is null)
+        foreach (var panel in panelControlsById.Values)
         {
-            SetStatus("포인터 아래에 도킹할 패널이 없습니다.");
-            return;
+            panel.ClearTabDragFeedback();
         }
-
-        var result = layoutService.CommitDrop(layoutState, payload, preview);
-        if (!result.Accepted)
-        {
-            SetStatus(result.Reason ?? "도킹할 수 없습니다.");
-            return;
-        }
-
-        ApplyLayout(result.State, "탭을 도킹했습니다.");
-    }
-
-    private DockDropPreview? CreateDropPreview(DockDragPayload payload, Point workspacePointer)
-    {
-        var pointer = new DockPoint(workspacePointer.X, workspacePointer.Y);
-        var target = dropTargetResolver.Resolve(CreateDropTargets(), pointer);
-        if (target is null)
-        {
-            return null;
-        }
-
-        return dropHitTester.HitTest(
-            target.Bounds,
-            pointer,
-            target.PanelId,
-            payload,
-            new DockDropOptions(CurrentVisiblePanelCount: layoutState.VisiblePanels.Count));
     }
 
     private IEnumerable<DockDropTarget> CreateDropTargets()
@@ -1320,25 +1248,6 @@ public partial class MainWindow : Window
             yield return new DockDropTarget(
                 panelId,
                 new DockRect(topLeft.X, topLeft.Y, control.ActualWidth, control.ActualHeight));
-        }
-    }
-
-    private void ShowOrClearActivePreview()
-    {
-        if (activeDropPreview is null)
-        {
-            DockPreviewOverlay.ClearPreview();
-            return;
-        }
-
-        DockPreviewOverlay.ShowPreview(activeDropPreview);
-    }
-
-    private void SetShellHostsVisible(bool isVisible)
-    {
-        foreach (var panel in panelControlsById.Values)
-        {
-            panel.SetShellHostVisible(isVisible);
         }
     }
 

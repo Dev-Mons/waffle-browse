@@ -57,11 +57,7 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
 
     public event EventHandler<PanelFocusRequestedEventArgs>? PanelFocusRequested;
 
-    public event EventHandler<TabDragStartedEventArgs>? TabDragStarted;
-
-    public event EventHandler<TabDragPointerEventArgs>? TabDragOverPanel;
-
-    public event EventHandler<TabDragPointerEventArgs>? TabDroppedOnPanel;
+    public event EventHandler<TabMoveRequestedEventArgs>? TabMoveRequested;
 
     public event EventHandler? TabDragCompleted;
 
@@ -71,11 +67,9 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
 
     public PanelState Panel { get; private set; }
 
-    public void SetShellHostVisible(bool isVisible)
+    public void ClearTabDragFeedback()
     {
-        var isSearch = Panel.ActiveTab?.LocationKind == TabLocationKind.Search;
-        ShellHostContainer.Visibility = isVisible && !isSearch ? Visibility.Visible : Visibility.Hidden;
-        SearchResultsContainer.Visibility = isVisible && isSearch ? Visibility.Visible : Visibility.Hidden;
+        TabInsertionIndicator.Visibility = Visibility.Collapsed;
     }
 
     public void ApplyTheme(UiTheme theme)
@@ -414,7 +408,6 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
         var payload = new DockDragPayload(Panel.Id, tab.Id);
         var data = new DataObject();
         data.SetData(TabDragPayload.Format, new TabDragPayload(payload.SourcePanelId, payload.TabId));
-        TabDragStarted?.Invoke(this, new TabDragStartedEventArgs(payload));
         try
         {
             DragDrop.DoDragDrop(this, data, DragDropEffects.Move);
@@ -427,52 +420,111 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
         }
     }
 
-    private void OnPanelDragEnter(object sender, DragEventArgs e)
+    private void OnTabStripDragEnter(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(TabDragPayload.Format))
+        UpdateTabDragFeedback(e);
+    }
+
+    private void OnTabStripDragLeave(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(TabDragPayload.Format))
         {
-            return;
+            ClearTabDragFeedback();
+            e.Handled = true;
         }
-
-        e.Effects = DragDropEffects.Move;
-        e.Handled = true;
     }
 
-    private void OnPanelDragLeave(object sender, DragEventArgs e)
+    private void OnTabStripDragOver(object sender, DragEventArgs e)
     {
-        e.Handled = e.Data.GetDataPresent(TabDragPayload.Format);
+        UpdateTabDragFeedback(e);
     }
 
-    private void OnPanelDragOver(object sender, DragEventArgs e)
+    private void OnTabStripDrop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(TabDragPayload.Format) is not TabDragPayload payload)
+        if (!TryGetTabDragPayload(e, out var payload))
         {
             e.Effects = DragDropEffects.None;
             return;
         }
 
-        TabDragOverPanel?.Invoke(this, new TabDragPointerEventArgs(
-            new DockDragPayload(payload.SourcePanelId, payload.TabId),
+        var targetIndex = ResolveTabInsertionIndex(e.GetPosition(TabsListBox));
+        ClearTabDragFeedback();
+        TabMoveRequested?.Invoke(this, new TabMoveRequestedEventArgs(
+            payload,
             Panel.Id,
-            e.GetPosition(ShellHostArea),
-            ShellHostArea));
+            targetIndex));
         e.Effects = DragDropEffects.Move;
         e.Handled = true;
     }
 
-    private void OnPanelDrop(object sender, DragEventArgs e)
+    private void UpdateTabDragFeedback(DragEventArgs e)
     {
-        if (e.Data.GetData(TabDragPayload.Format) is not TabDragPayload payload)
+        if (!TryGetTabDragPayload(e, out _))
         {
+            ClearTabDragFeedback();
+            e.Effects = DragDropEffects.None;
             return;
         }
 
-        TabDroppedOnPanel?.Invoke(this, new TabDragPointerEventArgs(
-            new DockDragPayload(payload.SourcePanelId, payload.TabId),
-            Panel.Id,
-            e.GetPosition(ShellHostArea),
-            ShellHostArea));
+        var pointer = e.GetPosition(TabsListBox);
+        var targetIndex = ResolveTabInsertionIndex(pointer);
+        ShowTabInsertionIndicator(targetIndex);
+        e.Effects = DragDropEffects.Move;
         e.Handled = true;
+    }
+
+    private int ResolveTabInsertionIndex(Point pointer)
+    {
+        for (var index = 0; index < Panel.Tabs.Count; index++)
+        {
+            if (TabsListBox.ItemContainerGenerator.ContainerFromIndex(index) is not FrameworkElement item)
+            {
+                continue;
+            }
+
+            var itemPosition = item.TranslatePoint(new Point(0, 0), TabsListBox);
+            if (pointer.X < itemPosition.X + (item.ActualWidth / 2))
+            {
+                return index;
+            }
+        }
+
+        return Panel.Tabs.Count;
+    }
+
+    private void ShowTabInsertionIndicator(int targetIndex)
+    {
+        var insertionX = 0d;
+        if (targetIndex < Panel.Tabs.Count
+            && TabsListBox.ItemContainerGenerator.ContainerFromIndex(targetIndex) is FrameworkElement targetItem)
+        {
+            insertionX = targetItem.TranslatePoint(new Point(0, 0), TabsListBox).X;
+        }
+        else if (Panel.Tabs.Count > 0
+            && TabsListBox.ItemContainerGenerator.ContainerFromIndex(Panel.Tabs.Count - 1) is FrameworkElement lastItem)
+        {
+            var lastPosition = lastItem.TranslatePoint(new Point(0, 0), TabsListBox);
+            insertionX = lastPosition.X + lastItem.ActualWidth;
+        }
+
+        var hostPosition = TabsListBox.TranslatePoint(new Point(insertionX, 0), TabsHostGrid);
+        TabInsertionTransform.X = Math.Clamp(
+            hostPosition.X,
+            0,
+            Math.Max(0, TabsHostGrid.ActualWidth - TabInsertionIndicator.Width));
+        TabInsertionIndicator.Visibility = Visibility.Visible;
+    }
+
+    private static bool TryGetTabDragPayload(DragEventArgs e, out DockDragPayload payload)
+    {
+        if (e.Data.GetData(TabDragPayload.Format) is TabDragPayload dragPayload)
+        {
+            payload = new DockDragPayload(dragPayload.SourcePanelId, dragPayload.TabId);
+            return true;
+        }
+
+        payload = new DockDragPayload(Guid.Empty, Guid.Empty);
+        return false;
     }
 
     private TabState? FindTabFromEvent(MouseButtonEventArgs e)
@@ -533,13 +585,10 @@ public sealed record PanelTabRequestedEventArgs(Guid PanelId, Guid TabId);
 
 public sealed record PanelFocusRequestedEventArgs(Guid PanelId);
 
-public sealed record TabDragStartedEventArgs(DockDragPayload Payload);
-
-public sealed record TabDragPointerEventArgs(
+public sealed record TabMoveRequestedEventArgs(
     DockDragPayload Payload,
     Guid TargetPanelId,
-    Point PointerInPanel,
-    FrameworkElement TargetElement);
+    int TargetIndex);
 
 [Serializable]
 public sealed record TabDragPayload(Guid SourcePanelId, Guid TabId)

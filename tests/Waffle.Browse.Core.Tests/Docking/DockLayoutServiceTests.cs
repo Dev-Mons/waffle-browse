@@ -70,148 +70,58 @@ internal static class DockLayoutServiceTests
         TestAssert.Equal(new DockRect(0.5, 0.5, 0.5, 0.5), bounds[panels[3].Id], "Fourth panel should be bottom-right");
     }
 
-    public static void DockingTabsCreatesLayoutsAndRefusesFifthPanel()
-    {
-        var service = new DockLayoutService();
-        var state = service.CreateDefault(@"C:\");
-        var sourcePanel = state.VisiblePanels[0];
-
-        state = service.AddTab(state, sourcePanel.Id, @"C:\DockRight");
-        var firstDockedTab = state.FindPanel(sourcePanel.Id).ActiveTab!.Id;
-        var result = service.DockTab(state, sourcePanel.Id, firstDockedTab, sourcePanel.Id, DockDirection.Right);
-
-        TestAssert.True(result.Accepted, "Docking right from one panel should be accepted");
-        state = result.State;
-        TestAssert.Equal(DockLayoutKind.OneByTwo, state.LayoutKind, "Docking right should create a left/right layout");
-        TestAssert.Equal(2, state.VisiblePanels.Count, "Docking right should create a second visible panel");
-
-        var activePanel = state.FindPanel(state.ActivePanelId!.Value);
-        state = service.AddTab(state, activePanel.Id, @"C:\DockBottom");
-        result = service.DockTab(state, activePanel.Id, state.FindPanel(activePanel.Id).ActiveTab!.Id, activePanel.Id, DockDirection.Bottom);
-        TestAssert.True(result.Accepted, "Docking a third panel should be accepted");
-        state = result.State;
-        TestAssert.Equal(3, state.VisiblePanels.Count, "Third dock should create three visible panels");
-
-        activePanel = state.FindPanel(state.ActivePanelId!.Value);
-        state = service.AddTab(state, activePanel.Id, @"C:\DockFourth");
-        result = service.DockTab(state, activePanel.Id, state.FindPanel(activePanel.Id).ActiveTab!.Id, activePanel.Id, DockDirection.Left);
-        TestAssert.True(result.Accepted, "Docking a fourth panel should be accepted");
-        state = result.State;
-        TestAssert.Equal(DockLayoutKind.TwoByTwo, state.LayoutKind, "Four panels should normalize to 2x2");
-        TestAssert.Equal(4, state.VisiblePanels.Count, "Fourth dock should create four visible panels");
-
-        activePanel = state.FindPanel(state.ActivePanelId!.Value);
-        state = service.AddTab(state, activePanel.Id, @"C:\DockRejected");
-        result = service.DockTab(state, activePanel.Id, state.FindPanel(activePanel.Id).ActiveTab!.Id, activePanel.Id, DockDirection.Top);
-        TestAssert.False(result.Accepted, "A fifth visible panel should be refused");
-        TestAssert.Equal(4, result.State.VisiblePanels.Count, "Refused docking should keep four visible panels");
-        TestAssert.Equal(DockLayoutKind.TwoByTwo, result.State.LayoutKind, "Refused docking should preserve the current layout");
-    }
-
-    public static void EdgeDockingFromOnePanelCreatesHorizontalAndVerticalSplits()
-    {
-        var service = new DockLayoutService();
-        var horizontalState = service.CreateDefault(@"C:\");
-        var horizontalPanel = horizontalState.VisiblePanels[0];
-        horizontalState = service.AddTab(horizontalState, horizontalPanel.Id, @"C:\Right");
-
-        var horizontalResult = service.DockTab(
-            horizontalState,
-            horizontalPanel.Id,
-            horizontalState.FindPanel(horizontalPanel.Id).ActiveTab!.Id,
-            horizontalPanel.Id,
-            DockDirection.Right);
-
-        TestAssert.True(horizontalResult.Accepted, "Right edge dock should be accepted");
-        TestAssert.Equal(DockLayoutKind.OneByTwo, horizontalResult.State.LayoutKind, "Right edge dock should create a 1x2 layout");
-        TestAssert.Equal(2, horizontalResult.State.VisiblePanels.Count, "Right edge dock should create two visible panels");
-
-        var verticalState = service.CreateDefault(@"C:\");
-        var verticalPanel = verticalState.VisiblePanels[0];
-        verticalState = service.AddTab(verticalState, verticalPanel.Id, @"C:\Bottom");
-
-        var verticalResult = service.DockTab(
-            verticalState,
-            verticalPanel.Id,
-            verticalState.FindPanel(verticalPanel.Id).ActiveTab!.Id,
-            verticalPanel.Id,
-            DockDirection.Bottom);
-
-        TestAssert.True(verticalResult.Accepted, "Bottom edge dock should be accepted");
-        TestAssert.Equal(DockLayoutKind.TwoByOne, verticalResult.State.LayoutKind, "Bottom edge dock should create a 2x1 layout");
-        TestAssert.Equal(2, verticalResult.State.VisiblePanels.Count, "Bottom edge dock should create two visible panels");
-    }
-
-    public static void MovingTabsToCenterPreservesTargetPanelState()
+    public static void MovingTabsAcrossPanelsInsertsAtRequestedPosition()
     {
         var service = new DockLayoutService();
         var state = service.SetVisiblePanelCount(service.CreateDefault(@"C:\"), 2);
         var source = state.VisiblePanels[0];
         var target = state.VisiblePanels[1];
 
-        state = service.NavigateTo(state, target.Id, @"C:\Target");
+        state = service.AddTab(state, target.Id, @"C:\TargetLast");
         state = service.AddTab(state, source.Id, @"C:\Moved");
         var movingTab = state.FindPanel(source.Id).ActiveTab!.Id;
 
-        var result = service.DockTab(state, source.Id, movingTab, target.Id, DockDirection.Center);
+        var result = service.MoveTab(state, source.Id, movingTab, target.Id, 1);
 
-        TestAssert.True(result.Accepted, "Center drop should move a tab into the target panel");
+        TestAssert.True(result.Accepted, "Cross-panel tab move should be accepted");
         var movedState = result.State;
-        TestAssert.Equal(2, movedState.VisiblePanels.Count, "Center drop should not create a new panel");
-        TestAssert.Equal(2, movedState.FindPanel(target.Id).Tabs.Count, "Target panel should keep its existing tab and receive the moved tab");
+        var targetTabs = movedState.FindPanel(target.Id).Tabs;
+        TestAssert.Equal(3, targetTabs.Count, "Target panel should keep its existing tabs and receive the moved tab");
+        TestAssert.Equal(movingTab, targetTabs[1].Id, "Moved tab should be inserted at the requested position");
         TestAssert.Equal(@"C:\Moved", movedState.FindPanel(target.Id).ActiveTab?.CurrentPath, "Moved tab should become active in target panel");
     }
 
-    public static void CenterDropOfLastSourceTabRemovesEmptyPanel()
+    public static void MovingLastTabAcrossPanelsCollapsesEmptySourcePanel()
     {
         var service = new DockLayoutService();
-        var state = service.CreateDefault(@"C:\");
+        var state = service.SetVisiblePanelCount(service.CreateDefault(@"C:\"), 2);
         var source = state.VisiblePanels[0];
-        state = service.AddTab(state, source.Id, @"C:\Second");
-
-        var split = service.DockTab(
-            state,
-            source.Id,
-            state.FindPanel(source.Id).ActiveTab!.Id,
-            source.Id,
-            DockDirection.Right);
-        TestAssert.True(split.Accepted, "Initial split should be accepted");
-
-        state = split.State;
-        var visiblePanels = state.VisiblePanels;
-        var target = visiblePanels[0];
-        source = visiblePanels[1];
+        var target = state.VisiblePanels[1];
         var sourceTab = state.FindPanel(source.Id).ActiveTab!.Id;
 
-        var result = service.DockTab(state, source.Id, sourceTab, target.Id, DockDirection.Center);
+        var result = service.MoveTab(state, source.Id, sourceTab, target.Id, 0);
 
-        TestAssert.True(result.Accepted, "Center drop should be accepted");
+        TestAssert.True(result.Accepted, "Moving the last source tab should be accepted");
         TestAssert.Equal(DockLayoutKind.OneByOne, result.State.LayoutKind, "Moving the last source tab into another panel should collapse to 1x1");
         TestAssert.Equal(1, result.State.VisiblePanels.Count, "Empty source panel should be removed from the visible layout");
         TestAssert.False(result.State.FindPanel(source.Id).IsVisible, "The emptied source panel should be hidden");
         TestAssert.Equal(2, result.State.FindPanel(target.Id).Tabs.Count, "The target panel should contain both tabs");
     }
 
-    public static void CenterDropsCanCollapseFromTwoByTwoBackToOneByOne()
+    public static void MovingTabForwardWithinPanelUsesInsertionSlot()
     {
         var service = new DockLayoutService();
-        var state = CreateTwoByTwoFromTabDrags(service);
-        TestAssert.Equal(DockLayoutKind.TwoByTwo, state.LayoutKind, "Setup should create 2x2");
-        TestAssert.Equal(4, state.VisiblePanels.Count, "Setup should create four visible panels");
+        var state = service.CreateDefault(@"C:\");
+        var panel = state.VisiblePanels[0];
+        state = service.AddTab(state, panel.Id, @"C:\Second");
+        state = service.AddTab(state, panel.Id, @"C:\Third");
+        var firstTab = state.FindPanel(panel.Id).Tabs[0];
 
-        var target = state.VisiblePanels[0];
+        var result = service.MoveTab(state, panel.Id, firstTab.Id, panel.Id, 2);
 
-        foreach (var source in state.VisiblePanels.Skip(1).Reverse().ToList())
-        {
-            var tabId = state.FindPanel(source.Id).ActiveTab!.Id;
-            var result = service.DockTab(state, source.Id, tabId, target.Id, DockDirection.Center);
-            TestAssert.True(result.Accepted, "Center drop into the target panel should be accepted");
-            state = result.State;
-        }
-
-        TestAssert.Equal(DockLayoutKind.OneByOne, state.LayoutKind, "Center drops should be able to collapse a 2x2 layout back to 1x1");
-        TestAssert.Equal(1, state.VisiblePanels.Count, "Only the target panel should remain visible");
-        TestAssert.Equal(4, state.FindPanel(target.Id).Tabs.Count, "All moved tabs should be preserved in the target panel");
+        TestAssert.True(result.Accepted, "Same-panel tab reorder should be accepted");
+        TestAssert.Equal(firstTab.Id, result.State.FindPanel(panel.Id).Tabs[1].Id, "Insertion slot should account for removing the source tab");
+        TestAssert.Equal(3, result.State.FindPanel(panel.Id).Tabs.Count, "Reordering should preserve every tab");
     }
 
     public static void MovingTabsWithinPanelReordersTabState()
@@ -237,6 +147,16 @@ internal static class DockLayoutServiceTests
     {
         TestAssert.Equal(null, typeof(PanelState).GetProperty("DisplayName"), "Panel state should not expose display names");
         TestAssert.Equal(null, typeof(DockLayoutService).GetMethod("RenamePanel"), "Dock layout service should not expose panel renaming");
+    }
+
+    public static void DragSplitApiIsNotExposed()
+    {
+        var assembly = typeof(DockLayoutService).Assembly;
+
+        TestAssert.Equal(null, typeof(DockLayoutService).GetMethod("DockTab"), "Tab drag should not expose directional docking");
+        TestAssert.Equal(null, typeof(DockLayoutService).GetMethod("CommitDrop"), "Tab drag should not expose split-preview commits");
+        TestAssert.Equal(null, assembly.GetType("Waffle.Browse.Core.Docking.DockDropHitTester"), "Split edge hit testing should be removed");
+        TestAssert.Equal(null, assembly.GetType("Waffle.Browse.Core.Docking.DockDropPreview"), "Split preview state should be removed");
     }
 
     public static void ActivatingPanelUpdatesActivePanelWithoutChangingTabs()
@@ -375,26 +295,5 @@ internal static class DockLayoutServiceTests
         TestAssert.Equal(ShellFolderPaths.ThisPc, tab.CurrentPath, "Up from a drive root should navigate to This PC");
         TestAssert.Equal(ShellFolderPaths.ThisPcDisplayName, tab.Title, "This PC should have a readable tab title");
         TestAssert.Equal(@"C:\", tab.BackStack[^1], "Drive root should remain in the back stack");
-    }
-
-    private static DockLayoutState CreateTwoByTwoFromTabDrags(DockLayoutService service)
-    {
-        var state = service.CreateDefault(@"C:\");
-        var sourcePanel = state.VisiblePanels[0];
-
-        state = service.AddTab(state, sourcePanel.Id, @"C:\Right");
-        var result = service.DockTab(state, sourcePanel.Id, state.FindPanel(sourcePanel.Id).ActiveTab!.Id, sourcePanel.Id, DockDirection.Right);
-        state = result.State;
-
-        var activePanel = state.FindPanel(state.ActivePanelId!.Value);
-        state = service.AddTab(state, activePanel.Id, @"C:\Bottom");
-        result = service.DockTab(state, activePanel.Id, state.FindPanel(activePanel.Id).ActiveTab!.Id, activePanel.Id, DockDirection.Bottom);
-        state = result.State;
-
-        activePanel = state.FindPanel(state.ActivePanelId!.Value);
-        state = service.AddTab(state, activePanel.Id, @"C:\Fourth");
-        result = service.DockTab(state, activePanel.Id, state.FindPanel(activePanel.Id).ActiveTab!.Id, activePanel.Id, DockDirection.Left);
-
-        return result.State;
     }
 }

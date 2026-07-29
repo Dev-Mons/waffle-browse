@@ -305,52 +305,72 @@ public sealed class DockLayoutService
 
     public DockLayoutState MoveTabWithinPanel(DockLayoutState state, Guid panelId, Guid tabId, int targetIndex)
     {
-        var panel = state.FindPanel(panelId);
-        var tab = panel.Tabs.FirstOrDefault(item => item.Id == tabId);
-        if (tab is null)
-        {
-            return state;
-        }
-
-        var tabs = panel.Tabs.Where(item => item.Id != tabId).ToList();
-        var boundedIndex = Math.Clamp(targetIndex, 0, tabs.Count);
-        tabs.Insert(boundedIndex, tab);
-
-        return ReplacePanel(state, panel with { Tabs = tabs, ActiveTabId = tabId }) with { ActivePanelId = panelId };
+        return MoveTab(state, panelId, tabId, panelId, targetIndex).State;
     }
 
-    public DockOperationResult DockTab(DockLayoutState state, Guid sourcePanelId, Guid tabId, Guid targetPanelId, DockDirection direction)
+    public DockOperationResult MoveTab(
+        DockLayoutState state,
+        Guid sourcePanelId,
+        Guid tabId,
+        Guid targetPanelId,
+        int targetIndex)
     {
-        var operation = direction == DockDirection.Center
-            ? DockDropOperation.MoveIntoPanel
-            : DockDropOperation.SplitPanel;
-        var accepted = direction == DockDirection.Center || state.VisiblePanels.Count < MaxPanels;
-        var preview = new DockDropPreview(
-            operation,
-            targetPanelId,
-            direction == DockDirection.Center ? null : direction,
-            new DockRect(0, 0, 1, 1),
-            accepted,
-            accepted ? null : "The layout already has four visible panels.");
-
-        return CommitDrop(state, new DockDragPayload(sourcePanelId, tabId), preview);
-    }
-
-    public DockOperationResult CommitDrop(DockLayoutState state, DockDragPayload payload, DockDropPreview preview)
-    {
-        if (!preview.Accepted)
+        var sourcePanel = state.Panels.FirstOrDefault(panel => panel.Id == sourcePanelId);
+        if (sourcePanel is null)
         {
-            return new DockOperationResult(false, state, preview.RejectionReason);
+            return new DockOperationResult(false, state, "The source panel does not exist.");
         }
 
-        return preview.Operation switch
+        var targetPanel = state.Panels.FirstOrDefault(panel => panel.Id == targetPanelId);
+        if (targetPanel is null || !targetPanel.IsVisible)
         {
-            DockDropOperation.MoveIntoPanel => MoveTabToPanel(state, payload.SourcePanelId, payload.TabId, preview.TargetPanelId),
-            DockDropOperation.SplitPanel when preview.SplitDirection is { } direction =>
-                SplitPanelWithTab(state, payload.SourcePanelId, payload.TabId, preview.TargetPanelId, direction),
-            DockDropOperation.ReorderTab => new DockOperationResult(false, state, "Tab reorder commit requires a target index."),
-            _ => new DockOperationResult(false, state, "No drop operation is available.")
+            return new DockOperationResult(false, state, "The target panel is not visible.");
+        }
+
+        var movingTab = sourcePanel.Tabs.FirstOrDefault(tab => tab.Id == tabId);
+        if (movingTab is null)
+        {
+            return new DockOperationResult(false, state, "The source tab does not exist.");
+        }
+
+        if (sourcePanelId == targetPanelId)
+        {
+            var sourceIndex = sourcePanel.Tabs.FindIndex(tab => tab.Id == tabId);
+            var boundedIndex = Math.Clamp(targetIndex, 0, sourcePanel.Tabs.Count);
+            if (sourceIndex < boundedIndex)
+            {
+                boundedIndex--;
+            }
+
+            var tabs = sourcePanel.Tabs.Where(tab => tab.Id != tabId).ToList();
+            tabs.Insert(Math.Clamp(boundedIndex, 0, tabs.Count), movingTab);
+            var reordered = ReplacePanel(state, sourcePanel with
+            {
+                Tabs = tabs,
+                ActiveTabId = tabId
+            }) with
+            {
+                ActivePanelId = targetPanelId
+            };
+
+            return new DockOperationResult(true, reordered);
+        }
+
+        var withoutTab = RemoveTabFromPanel(state, sourcePanelId, tabId);
+        withoutTab = HidePanelIfEmpty(withoutTab, sourcePanelId);
+        var currentTarget = withoutTab.FindPanel(targetPanelId);
+        var targetTabs = currentTarget.Tabs.ToList();
+        targetTabs.Insert(Math.Clamp(targetIndex, 0, targetTabs.Count), movingTab);
+        var updatedTarget = currentTarget with
+        {
+            Tabs = targetTabs,
+            ActiveTabId = movingTab.Id
         };
+
+        var withMovedTab = ReplacePanel(withoutTab, updatedTarget);
+        return new DockOperationResult(
+            true,
+            NormalizeVisibleLayout(withMovedTab with { ActivePanelId = targetPanelId }));
     }
 
     internal static string CreateTitle(string path)
@@ -424,100 +444,10 @@ public sealed class DockLayoutService
         };
     }
 
-    private static DockOperationResult MoveTabToPanel(DockLayoutState state, Guid sourcePanelId, Guid tabId, Guid targetPanelId)
-    {
-        if (sourcePanelId == targetPanelId)
-        {
-            return new DockOperationResult(true, state with { ActivePanelId = targetPanelId });
-        }
-
-        var sourcePanel = state.FindPanel(sourcePanelId);
-        var targetPanel = state.FindPanel(targetPanelId);
-        var movingTab = sourcePanel.Tabs.FirstOrDefault(tab => tab.Id == tabId);
-        if (movingTab is null)
-        {
-            return new DockOperationResult(false, state, "The source tab does not exist.");
-        }
-
-        var withoutTab = RemoveTabFromPanel(state, sourcePanelId, tabId, keepReplacementTab: false);
-        withoutTab = HidePanelIfEmpty(withoutTab, sourcePanelId);
-        var currentTarget = withoutTab.FindPanel(targetPanel.Id);
-        var updatedTarget = currentTarget with
-        {
-            Tabs = [.. currentTarget.Tabs, movingTab],
-            ActiveTabId = movingTab.Id
-        };
-
-        var withMovedTab = ReplacePanel(withoutTab, updatedTarget);
-        return new DockOperationResult(true, NormalizeVisibleLayout(withMovedTab with { ActivePanelId = targetPanelId }));
-    }
-
-    private static DockOperationResult SplitPanelWithTab(
-        DockLayoutState state,
-        Guid sourcePanelId,
-        Guid tabId,
-        Guid targetPanelId,
-        DockDirection direction)
-    {
-        if (state.VisiblePanels.Count >= MaxPanels)
-        {
-            return new DockOperationResult(false, state, "The layout already has four visible panels.");
-        }
-
-        var sourcePanel = state.FindPanel(sourcePanelId);
-        var movingTab = sourcePanel.Tabs.FirstOrDefault(tab => tab.Id == tabId);
-        if (movingTab is null)
-        {
-            return new DockOperationResult(false, state, "The source tab does not exist.");
-        }
-
-        if (sourcePanelId == targetPanelId && sourcePanel.Tabs.Count == 1)
-        {
-            return new DockOperationResult(false, state, "Cannot split the only tab in a panel into itself.");
-        }
-
-        var destinationPanel = state.Panels.FirstOrDefault(panel => !panel.IsVisible);
-        if (destinationPanel is null)
-        {
-            return new DockOperationResult(false, state, "No hidden panel is available.");
-        }
-
-        var withoutTab = RemoveTabFromPanel(state, sourcePanelId, tabId, keepReplacementTab: true);
-        var updatedDestination = destinationPanel with
-        {
-            IsVisible = true,
-            Tabs = [movingTab],
-            ActiveTabId = movingTab.Id
-        };
-        var withDestination = ReplacePanel(withoutTab, updatedDestination);
-        DockGridState grid;
-        try
-        {
-            grid = new DockGridService().Split(EnsureGrid(state), targetPanelId, updatedDestination.Id, direction);
-        }
-        catch (InvalidOperationException ex) when (ex.Message == "The target panel does not exist in the layout grid.")
-        {
-            grid = CreatePresetGrid(withDestination.VisiblePanels, LayoutAfterDock(state.VisiblePanels.Count + 1, direction));
-        }
-        var layoutKind = new DockGridService().GetLayoutKind(grid);
-
-        return new DockOperationResult(true, withDestination with
-        {
-            Grid = grid,
-            LayoutKind = layoutKind,
-            ActivePanelId = updatedDestination.Id
-        });
-    }
-
-    private static DockLayoutState RemoveTabFromPanel(DockLayoutState state, Guid panelId, Guid tabId, bool keepReplacementTab)
+    private static DockLayoutState RemoveTabFromPanel(DockLayoutState state, Guid panelId, Guid tabId)
     {
         var panel = state.FindPanel(panelId);
         var tabs = panel.Tabs.Where(tab => tab.Id != tabId).ToList();
-        if (tabs.Count == 0 && keepReplacementTab)
-        {
-            tabs.Add(CreateTab(FindFallbackPath(state, tabId)));
-        }
-
         var activeTabId = panel.ActiveTabId == tabId
             ? tabs.FirstOrDefault()?.Id
             : panel.ActiveTabId;
@@ -611,18 +541,6 @@ public sealed class DockLayoutService
             DockLayoutKind.ThreePanelPrimaryLeft => 3,
             DockLayoutKind.TwoByTwo => 4,
             _ => 1
-        };
-    }
-
-    private static DockLayoutKind LayoutAfterDock(int visibleCount, DockDirection direction)
-    {
-        return visibleCount switch
-        {
-            1 => DockLayoutKind.OneByOne,
-            2 when direction is DockDirection.Top or DockDirection.Bottom => DockLayoutKind.TwoByOne,
-            2 => DockLayoutKind.OneByTwo,
-            3 => DockLayoutKind.ThreePanelPrimaryLeft,
-            _ => DockLayoutKind.TwoByTwo
         };
     }
 

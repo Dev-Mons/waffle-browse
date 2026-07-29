@@ -35,15 +35,21 @@
                             ToolTip="새 탭"
                             Click="OnAddTabClick" />
 
-                    <ListBox x:Name="TabsListBox"
-                             AutomationProperties.AutomationId="TabsListBox"
-                             BorderThickness="0"
-                             Background="Transparent"
-                             Focusable="False"
-                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             SelectionChanged="OnTabSelectionChanged"
-                             PreviewMouseLeftButtonDown="OnTabMouseLeftButtonDown"
-                             PreviewMouseMove="OnTabPreviewMouseMove">
+                    <Grid x:Name="TabsHostGrid">
+                        <ListBox x:Name="TabsListBox"
+                                 AutomationProperties.AutomationId="TabsListBox"
+                                 AllowDrop="True"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 Focusable="False"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 SelectionChanged="OnTabSelectionChanged"
+                                 PreviewMouseLeftButtonDown="OnTabMouseLeftButtonDown"
+                                 PreviewMouseMove="OnTabPreviewMouseMove"
+                                 DragEnter="OnTabStripDragEnter"
+                                 DragLeave="OnTabStripDragLeave"
+                                 DragOver="OnTabStripDragOver"
+                                 Drop="OnTabStripDrop">
                         <ListBox.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <StackPanel Orientation="Horizontal" />
@@ -118,7 +124,20 @@
                                 </DockPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
-                    </ListBox>
+                        </ListBox>
+                        <Border x:Name="TabInsertionIndicator"
+                                Panel.ZIndex="1"
+                                Width="2"
+                                Margin="0,4"
+                                HorizontalAlignment="Left"
+                                Background="{DynamicResource DockPreviewBorderBrush}"
+                                IsHitTestVisible="False"
+                                Visibility="Collapsed">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="TabInsertionTransform" />
+                            </Border.RenderTransform>
+                        </Border>
+                    </Grid>
                 </DockPanel>
             </Border>
 
@@ -167,12 +186,7 @@
             <Grid x:Name="ShellHostArea"
                   AutomationProperties.AutomationId="ShellHostArea"
                   Grid.Row="2"
-                  AllowDrop="True"
-                  Background="{DynamicResource ShellHostBackgroundBrush}"
-                  DragEnter="OnPanelDragEnter"
-                  DragLeave="OnPanelDragLeave"
-                  DragOver="OnPanelDragOver"
-                  Drop="OnPanelDrop">
+                  Background="{DynamicResource ShellHostBackgroundBrush}">
                 <ContentControl x:Name="ShellHostContainer"
                                 AutomationProperties.AutomationId="ShellHostContainer" />
                 <ContentControl x:Name="SearchResultsContainer"
