@@ -42,6 +42,7 @@
                                  Tag="파일 및 폴더 검색"
                                  Width="400"
                                  Height="32"
+                                 Padding="10,0"
                                  VerticalContentAlignment="Center"
                                  GotKeyboardFocus="OnQuickSearchGotKeyboardFocus"
                                  TextChanged="OnQuickSearchTextChanged"

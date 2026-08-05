@@ -8,6 +8,7 @@ using Waffle.Browse.App.Tests.Theming;
 var tests = new (string Name, Action Run)[]
 {
     ("Search toolbar uses current folder only", MainWindowSearchToolbarTests.SearchToolbarUsesCurrentFolderOnly),
+    ("Search box keeps full vertical text area", MainWindowSearchToolbarTests.SearchBoxKeepsFullVerticalTextArea),
     ("Main window uses Waffle toolbar hierarchy", MainWindowSearchToolbarTests.MainWindowUsesWaffleToolbarHierarchy),
     ("Main window exposes file index progress", MainWindowSearchToolbarTests.MainWindowExposesFileIndexProgress),
     ("File index status bar only shows while busy", MainWindowSearchToolbarTests.FileIndexStatusBarOnlyShowsWhileBusy),

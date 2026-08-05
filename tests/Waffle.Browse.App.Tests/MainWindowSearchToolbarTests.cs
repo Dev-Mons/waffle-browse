@@ -16,6 +16,24 @@ internal static class MainWindowSearchToolbarTests
         }
     }
 
+    public static void SearchBoxKeepsFullVerticalTextArea()
+    {
+        var xaml = File.ReadAllText(FindRepositoryFile(@"src\Waffle.Browse.App\MainWindow.xaml"));
+        var searchBoxStart = xaml.IndexOf("<TextBox x:Name=\"QuickSearchBox\"", StringComparison.Ordinal);
+        var searchBoxEnd = xaml.IndexOf("/>", searchBoxStart, StringComparison.Ordinal);
+        if (searchBoxStart < 0 || searchBoxEnd < 0)
+        {
+            throw new InvalidOperationException("The quick search box could not be found.");
+        }
+
+        var searchBox = xaml[searchBoxStart..searchBoxEnd];
+        if (!searchBox.Contains("Padding=\"10,0\"", StringComparison.Ordinal)
+            || !searchBox.Contains("VerticalContentAlignment=\"Center\"", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("The quick search box should preserve its full vertical text area and center the text.");
+        }
+    }
+
     public static void MainWindowUsesWaffleToolbarHierarchy()
     {
         var xaml = File.ReadAllText(FindRepositoryFile(@"src\Waffle.Browse.App\MainWindow.xaml"));
