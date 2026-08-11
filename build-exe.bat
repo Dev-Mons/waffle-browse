@@ -34,7 +34,7 @@ dotnet publish "%APP_PROJECT%" ^
     -o "%OUTPUT%"
 if errorlevel 1 goto :fail
 
-if not exist "%OUTPUT%\Waffle.Browse.App.exe" (
+if not exist "%OUTPUT%\WaffleBrowse.exe" (
     echo [ERROR] App executable was not produced.
     set "EXITCODE=1"
     goto :fail_with_code
@@ -48,7 +48,7 @@ if exist "%OUTPUT%\*.pdb" (
 echo.
 echo Build completed.
 echo Output directory: %CD%\%OUTPUT%
-echo   App: Waffle.Browse.App.exe
+echo   App: WaffleBrowse.exe
 echo Note: The app requires .NET 9 Desktop Runtime (%RUNTIME%).
 set "EXITCODE=0"
 goto :exit

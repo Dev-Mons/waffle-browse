@@ -63,7 +63,7 @@ dotnet run --project src/Waffle.Browse.App/Waffle.Browse.App.csproj
 
 ```powershell
 .\build-exe.bat
-& ".\publish\win-x64\Waffle.Browse.App.exe"
+& ".\publish\win-x64\WaffleBrowse.exe"
 ```
 
 색인 범위는 사용자가 검색을 준비한 활성 탭 폴더 하나로 제한됩니다. 앱은 현재 사용자가 정상적으로 접근할 수 없는 항목을 건너뜁니다. 원시 볼륨, MFT/USN, 권한 상승, 보안 설정 변경은 사용하지 않습니다. 자세한 경계는 [안전한 파일 색인 설계](docs/waffle-native-file-index-plan.md)에 정리되어 있습니다.
