@@ -1,4 +1,5 @@
 using Waffle.Browse.App.Tests.Controls;
+using Waffle.Browse.App.Tests.Converters;
 using Waffle.Browse.App.Tests;
 using Waffle.Browse.App.Tests.Settings;
 using Waffle.Browse.App.Tests.Search;
@@ -7,6 +8,19 @@ using Waffle.Browse.App.Tests.Theming;
 
 var tests = new (string Name, Action Run)[]
 {
+    ("Search result sizes use Explorer-style kilobytes", ExplorerFileSizeConverterTests.BytesAreRoundedUpToExplorerKilobytes),
+    ("Zero-byte search results show zero kilobytes", ExplorerFileSizeConverterTests.ZeroByteFilesShowZeroKilobytes),
+    ("Search result folders keep size blank", ExplorerFileSizeConverterTests.MissingSizesStayBlank),
+    ("Search result empty area clears selection", SearchResultsViewPointerTests.EmptyAreaClickClearsSelection),
+    ("Search result empty area double-click does not open selection", SearchResultsViewPointerTests.EmptyAreaDoubleClickDoesNotOpenSelection),
+    ("Search result row double-click still opens selection", SearchResultsViewPointerTests.ResultRowDoubleClickStillOpensSelection),
+    ("Search result drag uses Windows file-drop data", SearchResultsViewPointerTests.ResultDragUsesStandardFileDropData),
+    ("Search results support extended marquee selection", SearchResultsViewPointerTests.SearchResultsEnableExtendedSelectionAndMarquee),
+    ("Search result marquee supports reverse dragging", SearchResultsViewPointerTests.SelectionMarqueeSupportsReverseAndClampedDragging),
+    ("Search result marquee stops below column headers", SearchResultsViewPointerTests.SelectionMarqueeStopsBelowColumnHeaders),
+    ("Selected search row preserves multi-selection for dragging", SearchResultsViewPointerTests.SelectedRowMouseDownPreservesMultipleSelectionForDragging),
+    ("Search result context menu includes selections across folders", SearchResultsViewPointerTests.ContextMenuIncludesSelectionAcrossFolders),
+    ("Selected search row preserves multi-selection for right-click", SearchResultsViewPointerTests.SelectedRowRightClickPreservesMultipleSelection),
     ("Search toolbar uses current folder only", MainWindowSearchToolbarTests.SearchToolbarUsesCurrentFolderOnly),
     ("Search box keeps full vertical text area", MainWindowSearchToolbarTests.SearchBoxKeepsFullVerticalTextArea),
     ("Main window uses Waffle toolbar hierarchy", MainWindowSearchToolbarTests.MainWindowUsesWaffleToolbarHierarchy),
@@ -51,6 +65,9 @@ var tests = new (string Name, Action Run)[]
     ("Shell host paints the active theme before browser content", ShellExplorerHostSizingTests.ThemeBackgroundFillsNativeHostBeforeBrowserPaint),
     ("Shell host resolves its GDI background brush entry point", ShellExplorerHostSizingTests.ThemeBackgroundUsesGdiBrushEntryPoint),
     ("Shell host waits for the themed browser view before reveal", ShellExplorerHostSizingTests.NativeBrowserWaitsForThemedViewBeforeReveal),
+    ("Shell host defers reveal while search results are visible", ShellExplorerHostSizingTests.HiddenBrowserDefersRevealUntilPresentationReturns),
+    ("Search results use the native Shell context menu pipeline", ShellContextMenuServiceTests.UsesDocumentedNativeShellContextMenuPipeline),
+    ("Shell context menu COM inheritance preserves native vtable order", ShellContextMenuServiceTests.DerivedComInterfacesPreserveNativeVtableOrder),
     ("Shell view activation uses in-place then focused state", ShellViewActivationManagerTests.ActivateWithFocusUsesInPlaceThenFocusedShellViewState),
     ("Shell view activation ignores COM failures", ShellViewActivationManagerTests.ActivateWithFocusIgnoresComFailures),
     ("Shell view activation treats failed HRESULT as failure", ShellViewActivationManagerTests.ActivateWithFocusTreatsFailedHresultAsFailure),
@@ -67,6 +84,7 @@ var tests = new (string Name, Action Run)[]
     ("Window native theme skips windows without handle", WindowNativeThemeApplierTests.ApplySkipsWindowWithoutHandle),
     ("Explorer panel recreates shell host when theme changes", ExplorerPanelControlThemeTests.ApplyThemeRecreatesShellHostWhenThemeChanges),
     ("Explorer panel keeps shell host when theme stays same", ExplorerPanelControlThemeTests.ApplyThemeKeepsShellHostWhenThemeStaysSame),
+    ("Explorer panel restores shell presentation after search", ExplorerPanelControlThemeTests.SearchToFolderRestoresShellPresentation),
     ("Explorer panel shell clicks do not request WPF panel focus", ExplorerPanelControlFocusTests.ShellHostAreaClickDoesNotRequestWpfPanelFocus),
     ("Explorer panel active state does not resize shell host", ExplorerPanelControlFocusTests.ActiveStateUpdateDoesNotChangeLayoutThickness),
     ("Explorer panel active state does not rewrite content", ExplorerPanelControlFocusTests.ActiveStateUpdateDoesNotRewritePanelContent),

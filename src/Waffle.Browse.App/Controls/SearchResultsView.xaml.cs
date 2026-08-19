@@ -1,17 +1,24 @@
 using System.ComponentModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using Waffle.Browse.Core.Docking;
 using Waffle.Browse.Core.Search;
 using Waffle.Browse.App.Search;
+using Waffle.Browse.App.Shell;
 
 namespace Waffle.Browse.App.Controls;
 
 public partial class SearchResultsView : UserControl, IDisposable
 {
     private readonly LatestSearchRequestCoordinator requestCoordinator;
+    private readonly ShellContextMenuService shellContextMenuService = new();
     private readonly DispatcherTimer refreshTimer;
     private SearchQuery? currentQuery;
     private IReadOnlyList<SearchResultItem> currentResults = [];
@@ -19,6 +26,12 @@ public partial class SearchResultsView : UserControl, IDisposable
     private bool isQueryRunning;
     private bool disposed;
     private Window? ownerWindow;
+    private Point? resultDragStartPoint;
+    private IReadOnlyList<SearchResultItem> resultDragCandidates = [];
+    private Point? selectionMarqueeStartPoint;
+    private HashSet<SearchResultItem> selectionMarqueeBaseline = [];
+    private ListViewItem? pendingSingleSelectionItem;
+    private IReadOnlyList<SearchResultItem> contextMenuSelection = [];
 
     public SearchResultsView(ISearchProvider searchService)
     {
@@ -89,6 +102,11 @@ public partial class SearchResultsView : UserControl, IDisposable
 
     private void OnUnloaded(object sender, RoutedEventArgs e)
     {
+        resultDragStartPoint = null;
+        resultDragCandidates = [];
+        pendingSingleSelectionItem = null;
+        contextMenuSelection = [];
+        EndSelectionMarquee();
         if (ownerWindow is not null)
         {
             ownerWindow.Activated -= OnOwnerWindowStateChanged;
@@ -145,6 +163,7 @@ public partial class SearchResultsView : UserControl, IDisposable
 
             if (!ResultsEqual(currentResults, response.Results))
             {
+                EndSelectionMarquee();
                 currentResults = response.Results;
                 ResultsList.ItemsSource = currentResults;
             }
@@ -184,15 +203,321 @@ public partial class SearchResultsView : UserControl, IDisposable
 
     private void OnRetryClick(object sender, RoutedEventArgs e) => _ = RefreshAsync(cancelPrevious: true);
 
-    private void OnResultDoubleClick(object sender, MouseButtonEventArgs e) => RequestSelectedAction(SearchResultAction.Open);
+    private void OnResultDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (GetResultItem(e.OriginalSource) is null)
+        {
+            return;
+        }
+
+        RequestSelectedAction(SearchResultAction.Open);
+    }
+
+    private void OnResultPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        var resultItem = GetResultItem(e.OriginalSource);
+        resultDragStartPoint = resultItem is null ? null : e.GetPosition(ResultsList);
+        resultDragCandidates = GetDragCandidates(resultItem);
+        pendingSingleSelectionItem = null;
+
+        if (resultItem is { IsSelected: true }
+            && ResultsList.SelectedItems.Count > 1
+            && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == ModifierKeys.None)
+        {
+            pendingSingleSelectionItem = resultItem;
+            e.Handled = true;
+        }
+
+        if (resultItem is null
+            && !HasVisualAncestor<GridViewColumnHeader>(e.OriginalSource)
+            && !HasVisualAncestor<ScrollBar>(e.OriginalSource))
+        {
+            BeginSelectionMarquee(e.GetPosition(ResultsList));
+        }
+    }
+
+    private void OnResultPreviewMouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            EndSelectionMarquee();
+            return;
+        }
+
+        if (selectionMarqueeStartPoint is not null)
+        {
+            UpdateSelectionMarquee(e.GetPosition(ResultsList));
+            e.Handled = true;
+            return;
+        }
+
+        if (resultDragStartPoint is not { } startPoint || resultDragCandidates.Count == 0)
+        {
+            return;
+        }
+
+        var currentPoint = e.GetPosition(ResultsList);
+        if (Math.Abs(currentPoint.X - startPoint.X) < SystemParameters.MinimumHorizontalDragDistance
+            && Math.Abs(currentPoint.Y - startPoint.Y) < SystemParameters.MinimumVerticalDragDistance)
+        {
+            return;
+        }
+
+        var draggedResults = resultDragCandidates.Where(ResultPathExists).ToArray();
+        resultDragStartPoint = null;
+        resultDragCandidates = [];
+        pendingSingleSelectionItem = null;
+        if (draggedResults.Length == 0)
+        {
+            StatusChanged?.Invoke(this, "파일 또는 폴더가 더 이상 존재하지 않습니다.");
+            return;
+        }
+
+        var data = CreateFileDropData(draggedResults.Select(result => result.FullPath));
+        DragDrop.DoDragDrop(ResultsList, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        e.Handled = true;
+    }
+
+    private void OnResultPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (pendingSingleSelectionItem is { } item)
+        {
+            ResultsList.UnselectAll();
+            item.IsSelected = true;
+            item.Focus();
+            e.Handled = true;
+        }
+
+        pendingSingleSelectionItem = null;
+        resultDragStartPoint = null;
+        resultDragCandidates = [];
+        EndSelectionMarquee();
+    }
+
+    private void OnResultsListLostMouseCapture(object sender, MouseEventArgs e) => EndSelectionMarquee();
 
     private void OnResultPreviewMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (ItemsControl.ContainerFromElement(ResultsList, e.OriginalSource as DependencyObject) is ListViewItem item)
+        contextMenuSelection = [];
+        if (GetResultItem(e.OriginalSource) is { Content: SearchResultItem clickedItem } item)
         {
-            item.IsSelected = true;
+            if (!item.IsSelected)
+            {
+                ResultsList.UnselectAll();
+                item.IsSelected = true;
+            }
+
+            contextMenuSelection = ResolveContextMenuItems(
+                clickedItem,
+                ResultsList.SelectedItems.Cast<SearchResultItem>(),
+                item.IsSelected);
+            item.Focus();
+            e.Handled = true;
         }
     }
+
+    private void OnResultPreviewMouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (GetResultItem(e.OriginalSource) is not { Content: SearchResultItem clickedItem } resultItem)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        var ownerWindow = Window.GetWindow(this);
+        var ownerHandle = ownerWindow is null ? IntPtr.Zero : new WindowInteropHelper(ownerWindow).Handle;
+        var screenPoint = ResultsList.PointToScreen(e.GetPosition(ResultsList));
+        var selectedItems = contextMenuSelection.Count > 0
+            ? contextMenuSelection
+            : ResolveContextMenuItems(
+                clickedItem,
+                ResultsList.SelectedItems.Cast<SearchResultItem>(),
+                resultItem.IsSelected);
+        contextMenuSelection = [];
+        var paths = selectedItems.Select(item => item.FullPath).ToArray();
+        var modifiers = Keyboard.Modifiers;
+        if (shellContextMenuService.TryShow(
+                ownerHandle,
+                paths,
+                (int)Math.Round(screenPoint.X),
+                (int)Math.Round(screenPoint.Y),
+                modifiers.HasFlag(ModifierKeys.Shift),
+                modifiers.HasFlag(ModifierKeys.Control)))
+        {
+            e.Handled = true;
+        }
+    }
+
+    internal static IReadOnlyList<string> ResolveContextMenuPaths(
+        SearchResultItem clickedItem,
+        IEnumerable<SearchResultItem> selectedItems,
+        bool clickedItemIsSelected)
+        => ResolveContextMenuItems(clickedItem, selectedItems, clickedItemIsSelected)
+            .Select(item => item.FullPath)
+            .ToArray();
+
+    private static IReadOnlyList<SearchResultItem> ResolveContextMenuItems(
+        SearchResultItem clickedItem,
+        IEnumerable<SearchResultItem> selectedItems,
+        bool clickedItemIsSelected)
+    {
+        if (!clickedItemIsSelected)
+        {
+            return [clickedItem];
+        }
+
+        return selectedItems
+            .Prepend(clickedItem)
+            .DistinctBy(item => item.FullPath, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    private ListViewItem? GetResultItem(object source)
+        => ItemsControl.ContainerFromElement(ResultsList, source as DependencyObject) as ListViewItem;
+
+    private IReadOnlyList<SearchResultItem> GetDragCandidates(ListViewItem? resultItem)
+    {
+        if (resultItem?.Content is not SearchResultItem result)
+        {
+            return [];
+        }
+
+        return resultItem.IsSelected && ResultsList.SelectedItems.Count > 1
+            ? ResultsList.SelectedItems.Cast<SearchResultItem>().ToArray()
+            : [result];
+    }
+
+    private void BeginSelectionMarquee(Point startPoint)
+    {
+        selectionMarqueeStartPoint = startPoint;
+        var preserveSelection = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+        selectionMarqueeBaseline = preserveSelection
+            ? ResultsList.SelectedItems.Cast<SearchResultItem>().ToHashSet()
+            : [];
+        if (!preserveSelection)
+        {
+            ResultsList.UnselectAll();
+        }
+
+        ResultsList.CaptureMouse();
+    }
+
+    private void UpdateSelectionMarquee(Point currentPoint)
+    {
+        if (selectionMarqueeStartPoint is not { } startPoint)
+        {
+            return;
+        }
+
+        var selectionBounds = CreateSelectionRectangle(
+            startPoint,
+            currentPoint,
+            GetSelectionViewportBounds());
+        Canvas.SetLeft(SelectionMarquee, selectionBounds.Left);
+        Canvas.SetTop(SelectionMarquee, selectionBounds.Top);
+        SelectionMarquee.Width = selectionBounds.Width;
+        SelectionMarquee.Height = selectionBounds.Height;
+        SelectionMarquee.Visibility = Visibility.Visible;
+
+        for (var index = 0; index < ResultsList.Items.Count; index++)
+        {
+            if (ResultsList.ItemContainerGenerator.ContainerFromIndex(index) is not ListViewItem item
+                || item.Content is not SearchResultItem result)
+            {
+                continue;
+            }
+
+            var itemPosition = item.TranslatePoint(new Point(0, 0), ResultsList);
+            var itemBounds = new Rect(itemPosition, item.RenderSize);
+            item.IsSelected = selectionMarqueeBaseline.Contains(result)
+                || selectionBounds.IntersectsWith(itemBounds);
+        }
+    }
+
+    private void EndSelectionMarquee()
+    {
+        selectionMarqueeStartPoint = null;
+        selectionMarqueeBaseline = [];
+        SelectionMarquee.Visibility = Visibility.Collapsed;
+        if (ResultsList.IsMouseCaptured)
+        {
+            ResultsList.ReleaseMouseCapture();
+        }
+    }
+
+    internal Rect GetSelectionViewportBounds()
+    {
+        var headerBottom = 0d;
+        if (FindVisualDescendant<GridViewHeaderRowPresenter>(ResultsList) is { } header)
+        {
+            var headerPosition = header.TranslatePoint(new Point(0, header.ActualHeight), ResultsList);
+            headerBottom = Math.Clamp(headerPosition.Y, 0, ResultsList.ActualHeight);
+        }
+
+        return new Rect(
+            0,
+            headerBottom,
+            Math.Max(0, ResultsList.ActualWidth),
+            Math.Max(0, ResultsList.ActualHeight - headerBottom));
+    }
+
+    private static T? FindVisualDescendant<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, index);
+            if (child is T match)
+            {
+                return match;
+            }
+
+            if (FindVisualDescendant<T>(child) is { } descendant)
+            {
+                return descendant;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool HasVisualAncestor<T>(object source) where T : DependencyObject
+    {
+        var current = source as DependencyObject;
+        while (current is not null)
+        {
+            if (current is T)
+            {
+                return true;
+            }
+
+            current = current is Visual or Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+
+        return false;
+    }
+
+    internal static Rect CreateSelectionRectangle(Point startPoint, Point currentPoint, Rect bounds)
+    {
+        var startX = Math.Clamp(startPoint.X, bounds.Left, bounds.Right);
+        var startY = Math.Clamp(startPoint.Y, bounds.Top, bounds.Bottom);
+        var currentX = Math.Clamp(currentPoint.X, bounds.Left, bounds.Right);
+        var currentY = Math.Clamp(currentPoint.Y, bounds.Top, bounds.Bottom);
+        return new Rect(
+            Math.Min(startX, currentX),
+            Math.Min(startY, currentY),
+            Math.Abs(currentX - startX),
+            Math.Abs(currentY - startY));
+    }
+
+    internal static DataObject CreateFileDropData(IEnumerable<string> fullPaths)
+        => new(DataFormats.FileDrop, fullPaths.ToArray());
+
+    private static bool ResultPathExists(SearchResultItem result)
+        => result.Kind == SearchItemKind.Folder
+            ? Directory.Exists(result.FullPath)
+            : File.Exists(result.FullPath);
 
     private void OnResultKeyDown(object sender, KeyEventArgs e)
     {
@@ -280,6 +605,11 @@ public partial class SearchResultsView : UserControl, IDisposable
         }
 
         disposed = true;
+        resultDragStartPoint = null;
+        resultDragCandidates = [];
+        pendingSingleSelectionItem = null;
+        contextMenuSelection = [];
+        EndSelectionMarquee();
         StopRefreshing();
         refreshTimer.Tick -= OnRefreshTimerTick;
         requestCoordinator.Dispose();

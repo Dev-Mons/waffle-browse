@@ -48,6 +48,7 @@ public sealed class ShellExplorerHost : HwndHost
     private bool isBrowserRevealScheduled;
     private bool isBrowserVisible;
     private bool isBrowserCoverVisible;
+    private bool isPresentationRequested = true;
     private int browserRevealFramesRemaining;
 
     public ShellExplorerHost(string initialPath)
@@ -58,6 +59,8 @@ public sealed class ShellExplorerHost : HwndHost
     public event EventHandler<string>? NavigationCompleted;
 
     public event EventHandler<string>? NavigationFailed;
+
+    internal bool IsPresentationRequested => isPresentationRequested;
 
     public bool ContainsNativeFocus(IntPtr focusedWindow)
     {
@@ -206,6 +209,30 @@ public sealed class ShellExplorerHost : HwndHost
 
         // ExplorerBrowser owns its native theme. Forcing DarkMode_Explorer on
         // DirectUIHWND hides the selected item highlight on current Windows.
+    }
+
+    internal void SetPresentationVisible(bool visible)
+    {
+        isPresentationRequested = visible;
+        if (hostWindow == IntPtr.Zero)
+        {
+            return;
+        }
+
+        if (!visible)
+        {
+            _ = ShowWindow(hostWindow, SwHide);
+            return;
+        }
+
+        SynchronizeBrowserBounds();
+        if (isBrowserVisible)
+        {
+            _ = ShowWindow(hostWindow, SwShowNoActivate);
+            return;
+        }
+
+        ScheduleBrowserReveal();
     }
 
     public void Navigate(string path)
@@ -543,7 +570,8 @@ public sealed class ShellExplorerHost : HwndHost
 
     private void ScheduleBrowserReveal()
     {
-        if (isBrowserVisible
+        if (!isPresentationRequested
+            || isBrowserVisible
             || isBrowserRevealScheduled
             || !isInitialViewCreated
             || !isInitialNavigationComplete

@@ -100,6 +100,25 @@ internal static class ShellExplorerHostSizingTests
         }
     }
 
+    public static void HiddenBrowserDefersRevealUntilPresentationReturns()
+    {
+        var code = File.ReadAllText(FindRepositoryFile(@"src\Waffle.Browse.App\Shell\ShellExplorerHost.cs"));
+        var requiredFragments = new[]
+        {
+            "isPresentationRequested = visible;",
+            "_ = ShowWindow(hostWindow, SwHide);",
+            "if (!isPresentationRequested",
+            "if (isBrowserVisible)",
+            "_ = ShowWindow(hostWindow, SwShowNoActivate);"
+        };
+
+        if (requiredFragments.Any(fragment => !code.Contains(fragment, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException(
+                "A native browser hidden by search mode must defer its initial reveal and be explicitly shown when folder mode returns.");
+        }
+    }
+
     private static string FindRepositoryFile(string relativePath)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

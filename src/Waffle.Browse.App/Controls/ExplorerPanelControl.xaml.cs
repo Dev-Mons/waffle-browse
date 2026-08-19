@@ -139,6 +139,7 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
         if (activeTab is { LocationKind: TabLocationKind.Search }
             && !string.IsNullOrWhiteSpace(activeTab.SearchQuery))
         {
+            shellHost.SetPresentationVisible(false);
             ShellHostContainer.Visibility = Visibility.Hidden;
             SearchResultsContainer.Visibility = Visibility.Visible;
             searchResultsView.UpdateSearch(activeTab);
@@ -146,8 +147,9 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
         else
         {
             SearchResultsContainer.Visibility = Visibility.Collapsed;
-            ShellHostContainer.Visibility = Visibility.Visible;
             NavigateShellIfChanged(path);
+            ShellHostContainer.Visibility = Visibility.Visible;
+            shellHost.SetPresentationVisible(true);
         }
     }
 

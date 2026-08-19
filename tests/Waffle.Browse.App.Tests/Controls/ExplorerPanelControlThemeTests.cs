@@ -3,8 +3,10 @@ using System.Windows.Controls;
 using System.IO;
 using Waffle.Browse.App.Controls;
 using Waffle.Browse.App.Settings;
+using Waffle.Browse.App.Shell;
 using Waffle.Browse.App.Theming;
 using Waffle.Browse.Core.Docking;
+using Waffle.Browse.Core.Search;
 
 namespace Waffle.Browse.App.Tests.Controls;
 
@@ -45,6 +47,56 @@ internal static class ExplorerPanelControlThemeTests
             if (!ReferenceEquals(darkHost, container.Content))
             {
                 throw new InvalidOperationException("Shell host should not be recreated when the theme stays the same.");
+            }
+        });
+    }
+
+    public static void SearchToFolderRestoresShellPresentation()
+    {
+        RunOnStaThread(() =>
+        {
+            ApplyTestResources();
+            var folderPath = Path.GetTempPath();
+            var searchTab = new TabState
+            {
+                Title = "Search",
+                CurrentPath = "waffle-search:test",
+                LocationKind = TabLocationKind.Search,
+                SearchQuery = "test",
+                SearchOriginPath = folderPath,
+                SearchScope = SearchScope.CurrentFolder,
+                SearchRoots = [folderPath]
+            };
+            var searchPanel = new PanelState
+            {
+                IsVisible = true,
+                ActiveTabId = searchTab.Id,
+                Tabs = [searchTab]
+            };
+            using var control = new ExplorerPanelControl(searchPanel, isActive: true);
+            var shellContainer = (ContentControl)control.FindName("ShellHostContainer");
+            var shellHost = shellContainer.Content as ShellExplorerHost
+                ?? throw new InvalidOperationException("The shell host was not created.");
+
+            if (shellHost.IsPresentationRequested || shellContainer.Visibility != Visibility.Hidden)
+            {
+                throw new InvalidOperationException("Search mode should suspend the native shell presentation.");
+            }
+
+            var folderTab = searchTab with
+            {
+                Title = "Temp",
+                CurrentPath = folderPath,
+                LocationKind = TabLocationKind.Folder,
+                SearchQuery = null,
+                SearchOriginPath = null,
+                SearchRoots = []
+            };
+            control.UpdatePanel(searchPanel with { Tabs = [folderTab] }, isActive: true);
+
+            if (!shellHost.IsPresentationRequested || shellContainer.Visibility != Visibility.Visible)
+            {
+                throw new InvalidOperationException("Leaving search mode should explicitly restore the native shell presentation.");
             }
         });
     }
