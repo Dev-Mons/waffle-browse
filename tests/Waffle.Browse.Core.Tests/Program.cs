@@ -45,6 +45,7 @@ var tests = new (string Name, Action Run)[]
     ("Waffle current-folder location requires a root", WaffleSearchLocationTests.CurrentFolderLocationRequiresRoot),
     ("File index searches names and paths within scope", FileSearchIndexTests.SearchesNameAndPathWithScopeAndLimit),
     ("File index applies create delete and rename changes", FileSearchIndexTests.AppliesCreateDeleteAndDirectoryRename),
+    ("File delete skips unrelated path normalization", FileSearchIndexTests.FileDeleteDoesNotNormalizeUnrelatedPaths),
     ("File index sorts folders first and caps results", FileSearchIndexTests.SortsFoldersFirstAndCapsResults),
     ("Waffle provider builds persists and tracks file changes", WaffleFileSearchProviderTests.BuildsPersistsAndTracksFileChanges),
     ("Waffle provider safely rebuilds corrupt persistence", WaffleFileSearchProviderTests.CorruptPersistenceTriggersSafeRebuild),
@@ -57,6 +58,7 @@ var tests = new (string Name, Action Run)[]
     ("Native watcher refreshes only the changed root", WaffleFileSearchProviderTests.NativeWatcherRefreshesOnlyChangedRoot),
     ("Nested root refresh preserves ancestor checkpoints", WaffleFileSearchProviderTests.NestedRootRefreshPreservesAncestorCheckpoint),
     ("Lazy provider indexes only the selected folder", WaffleFileSearchProviderTests.LazyProviderIndexesOnlySelectedFolder),
+    ("Stopping lazy indexing cancels and supports restart", WaffleFileSearchProviderTests.StoppingLazyIndexingCancelsBuildAndAllowsRestart),
 };
 
 var failed = 0;

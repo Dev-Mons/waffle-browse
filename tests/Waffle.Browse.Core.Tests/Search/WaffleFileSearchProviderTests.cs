@@ -389,6 +389,49 @@ internal static class WaffleFileSearchProviderTests
         }
     }
 
+    public static void StoppingLazyIndexingCancelsBuildAndAllowsRestart()
+    {
+        var testRoot = Path.Combine(Path.GetTempPath(), $"waffle-stop-index-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(testRoot);
+        try
+        {
+            var source = new CancelableIndexSource();
+            using var provider = new WaffleFileSearchProvider(
+                source,
+                new MemoryIndexStore(null),
+                [],
+                watchChanges: false,
+                buildOnInitialize: false);
+
+            var build = provider.IndexFolderAsync(testRoot);
+            TestAssert.True(source.BuildStarted.Wait(TimeSpan.FromSeconds(2)), "Folder indexing should begin");
+
+            provider.StopIndexing();
+
+            try
+            {
+                build.GetAwaiter().GetResult();
+                throw new InvalidOperationException("Stopping folder indexing should cancel the active build.");
+            }
+            catch (OperationCanceledException)
+            {
+            }
+
+            TestAssert.Equal(0, provider.IndexRoots.Count, "Stopped indexing should release the selected root");
+            TestAssert.Equal(FileIndexBuildState.Empty, provider.State.BuildState, "Stopped indexing should return to the idle state");
+            TestAssert.Equal(0, provider.State.ItemCount, "Stopped indexing should release the in-memory index");
+
+            source.CompleteSynchronously = true;
+            provider.IndexFolderAsync(testRoot).GetAwaiter().GetResult();
+            TestAssert.Equal(FileIndexBuildState.Ready, provider.State.BuildState, "A stopped provider should support a later search session");
+            TestAssert.Equal(testRoot, provider.IndexRoots.Single(), "Restarted indexing should track the selected root again");
+        }
+        finally
+        {
+            Directory.Delete(testRoot, recursive: true);
+        }
+    }
+
     private static SearchResponse Search(
         WaffleFileSearchProvider provider,
         string text,
@@ -468,6 +511,26 @@ internal static class WaffleFileSearchProviderTests
             RefreshCallCount++;
             LastRefreshRoots = roots.ToList();
             return Task.FromResult(refresh(roots, baseline));
+        }
+    }
+
+    private sealed class CancelableIndexSource : IFileIndexSource
+    {
+        public ManualResetEventSlim BuildStarted { get; } = new();
+
+        public bool CompleteSynchronously { get; set; }
+
+        public async Task<FileIndexBuildResult> BuildAsync(
+            IReadOnlyList<string> roots,
+            CancellationToken cancellationToken = default)
+        {
+            BuildStarted.Set();
+            if (!CompleteSynchronously)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            }
+
+            return new FileIndexBuildResult([], [], []);
         }
     }
 

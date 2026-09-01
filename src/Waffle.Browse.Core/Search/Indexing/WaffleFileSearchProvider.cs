@@ -23,6 +23,7 @@ public sealed class WaffleFileSearchProvider : ISearchProvider, IDisposable
         new(StringComparer.OrdinalIgnoreCase);
     private readonly IFileIndexProgressSource? progressSource;
     private readonly List<string> unscopedWarnings = [];
+    private CancellationTokenSource? activeIndexCancellation;
     private CancellationTokenSource? persistenceDelay;
     private Timer? networkRevalidationTimer;
     private FileIndexState state = FileIndexState.Empty;
@@ -156,11 +157,74 @@ public sealed class WaffleFileSearchProvider : ISearchProvider, IDisposable
             throw new DirectoryNotFoundException($"색인할 폴더를 찾을 수 없습니다: {root}");
         }
 
-        await InitializeAsync(cancellationToken).ConfigureAwait(false);
-        await RebuildAsync(
-            baseline: null,
-            cancellationToken,
-            replacementRoots: [root]).ConfigureAwait(false);
+        CancellationTokenSource operationCancellation;
+        CancellationTokenSource? previousCancellation;
+        lock (stateGate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            previousCancellation = activeIndexCancellation;
+            operationCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            activeIndexCancellation = operationCancellation;
+        }
+
+        previousCancellation?.Cancel();
+        try
+        {
+            await InitializeAsync(operationCancellation.Token).ConfigureAwait(false);
+            await RebuildAsync(
+                baseline: null,
+                operationCancellation.Token,
+                replacementRoots: [root]).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (stateGate)
+            {
+                if (ReferenceEquals(activeIndexCancellation, operationCancellation))
+                {
+                    activeIndexCancellation = null;
+                }
+            }
+
+            operationCancellation.Dispose();
+        }
+    }
+
+    public void StopIndexing()
+    {
+        CancellationTokenSource? operationCancellation;
+        lock (stateGate)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            operationCancellation = activeIndexCancellation;
+            activeIndexCancellation = null;
+        }
+
+        operationCancellation?.Cancel();
+        StopWatchers();
+
+        lock (stateGate)
+        {
+            persistenceDelay?.Cancel();
+            persistenceDelay?.Dispose();
+            persistenceDelay = null;
+            roots = [];
+            pendingRefreshRoots.Clear();
+            pendingChanges.Clear();
+            warningsByRoot.Clear();
+            unscopedWarnings.Clear();
+            rebuildInProgress = false;
+            refreshWorkerRunning = false;
+            progress = FileIndexProgressEventArgs.Initial;
+            index.Replace([]);
+            state = FileIndexState.Empty;
+        }
+
+        NotifyIndexStatusChanged();
     }
 
     public Task RebuildAsync(CancellationToken cancellationToken = default) =>
@@ -234,6 +298,7 @@ public sealed class WaffleFileSearchProvider : ISearchProvider, IDisposable
                 var result = baseline is not null && source is IFileIndexSnapshotSource snapshotSource
                     ? await snapshotSource.RefreshAsync(buildRoots, baseline, cancellationToken).ConfigureAwait(false)
                     : await source.BuildAsync(buildRoots, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 var effectiveResult = mergeBaseline is null
                     ? result
                     : MergeRefreshedRoots(mergeBaseline, buildRoots, result);
@@ -924,6 +989,7 @@ public sealed class WaffleFileSearchProvider : ISearchProvider, IDisposable
     public void Dispose()
     {
         List<FileSystemWatcher> watchersToDispose;
+        CancellationTokenSource? operationCancellation;
         lock (stateGate)
         {
             if (disposed)
@@ -933,6 +999,8 @@ public sealed class WaffleFileSearchProvider : ISearchProvider, IDisposable
 
             disposed = true;
             lifetimeCancellation.Cancel();
+            operationCancellation = activeIndexCancellation;
+            activeIndexCancellation = null;
             persistenceDelay?.Cancel();
             persistenceDelay?.Dispose();
             persistenceDelay = null;
@@ -943,6 +1011,8 @@ public sealed class WaffleFileSearchProvider : ISearchProvider, IDisposable
             watchers.Clear();
             watchedRoots.Clear();
         }
+
+        operationCancellation?.Cancel();
 
         foreach (var watcher in watchersToDispose)
         {

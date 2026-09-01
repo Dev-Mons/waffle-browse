@@ -54,8 +54,10 @@ public partial class MainWindow : Window
     private readonly DockLayoutStore layoutStore;
     private readonly UiSettingsStore settingsStore;
     private readonly WaffleFileSearchProvider waffleFileSearchProvider;
+    private readonly object fileIndexStatusDispatchGate = new();
     private readonly CancellationTokenSource indexCancellation = new();
     private CancellationTokenSource? activeFolderIndexCancellation;
+    private DispatcherOperation? pendingFileIndexStatusUpdate;
     private readonly DispatcherTimer searchDebounceTimer;
     private readonly WindowNativeThemeApplier windowNativeThemeApplier = new();
     private readonly NativeFocusEventTracer nativeFocusEventTracer = new();
@@ -1290,6 +1292,7 @@ public partial class MainWindow : Window
     private void ApplyState(DockLayoutState nextState, string? status)
     {
         var previousState = layoutState;
+        var shouldStopFolderIndexing = HasVisibleSearch(previousState) && !HasVisibleSearch(nextState);
         layoutState = nextState;
         SaveLayout();
 
@@ -1303,6 +1306,14 @@ public partial class MainWindow : Window
         }
 
         UpdateSearchBoxFromActiveTab();
+        if (shouldStopFolderIndexing)
+        {
+            StopActiveFolderIndexing();
+        }
+        else if (ResolveVisibleSearchRoot(nextState) is { } searchRoot)
+        {
+            _ = EnsureFolderIndexedAsync(searchRoot);
+        }
 
         if (status is not null)
         {
@@ -1372,6 +1383,11 @@ public partial class MainWindow : Window
             return;
         }
 
+        await EnsureFolderIndexedAsync(root);
+    }
+
+    private async Task EnsureFolderIndexedAsync(string root)
+    {
         if (waffleFileSearchProvider.IndexRoots.Count == 1
             && string.Equals(waffleFileSearchProvider.IndexRoots[0], root, StringComparison.OrdinalIgnoreCase)
             && waffleFileSearchProvider.State.BuildState is FileIndexBuildState.Ready or FileIndexBuildState.Rebuilding)
@@ -1403,6 +1419,25 @@ public partial class MainWindow : Window
         }
     }
 
+    private void StopActiveFolderIndexing()
+    {
+        var cancellation = activeFolderIndexCancellation;
+        activeFolderIndexCancellation = null;
+        cancellation?.Cancel();
+        waffleFileSearchProvider.StopIndexing();
+        cancellation?.Dispose();
+    }
+
+    private static bool HasVisibleSearch(DockLayoutState state) =>
+        state.VisiblePanels.Any(panel => panel.ActiveTab?.LocationKind == TabLocationKind.Search);
+
+    private static string? ResolveVisibleSearchRoot(DockLayoutState state) =>
+        state.VisiblePanels
+            .Select(panel => panel.ActiveTab)
+            .Where(tab => tab?.LocationKind == TabLocationKind.Search)
+            .Select(tab => tab!.SearchRoots.FirstOrDefault() ?? tab.SearchOriginPath)
+            .FirstOrDefault(path => !string.IsNullOrWhiteSpace(path) && Directory.Exists(path));
+
     private void OnFileIndexStatusChanged(object? sender, EventArgs e)
     {
         if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
@@ -1412,7 +1447,26 @@ public partial class MainWindow : Window
 
         if (!Dispatcher.CheckAccess())
         {
-            _ = Dispatcher.BeginInvoke(UpdateFileIndexStatus, DispatcherPriority.Background);
+            lock (fileIndexStatusDispatchGate)
+            {
+                if (pendingFileIndexStatusUpdate?.Status == DispatcherOperationStatus.Pending)
+                {
+                    return;
+                }
+
+                pendingFileIndexStatusUpdate = Dispatcher.BeginInvoke(
+                    () =>
+                    {
+                        lock (fileIndexStatusDispatchGate)
+                        {
+                            pendingFileIndexStatusUpdate = null;
+                        }
+
+                        UpdateFileIndexStatus();
+                    },
+                    DispatcherPriority.Background);
+            }
+
             return;
         }
 

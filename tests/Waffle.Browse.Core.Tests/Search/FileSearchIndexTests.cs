@@ -44,6 +44,29 @@ internal static class FileSearchIndexTests
         TestAssert.Equal(0L, index.Search(new SearchQuery("child", SearchScope.CurrentFolder, 1000, @"C:\"), Ready, "test").TotalResults, "Deleting a directory should remove descendants");
     }
 
+    public static void FileDeleteDoesNotNormalizeUnrelatedPaths()
+    {
+        const string deletedPath = @"C:\Work\deleted.txt";
+        const string unrelatedPath = "invalid\0path";
+        var index = new FileSearchIndex();
+        index.Replace([
+            Entry(deletedPath, SearchItemKind.File),
+            new FileIndexEntry(
+                unrelatedPath,
+                "unrelated.txt",
+                @"C:\Other",
+                SearchItemKind.File,
+                1,
+                DateTimeOffset.UnixEpoch)
+        ]);
+
+        index.Apply([FileIndexChange.Delete(deletedPath)]);
+
+        var remaining = index.Snapshot();
+        TestAssert.Equal(1, remaining.Count, "A file delete should remove only the exact indexed file");
+        TestAssert.Equal(unrelatedPath, remaining.Single().FullPath, "A file delete should not inspect or normalize unrelated paths");
+    }
+
     public static void SortsFoldersFirstAndCapsResults()
     {
         var index = new FileSearchIndex();

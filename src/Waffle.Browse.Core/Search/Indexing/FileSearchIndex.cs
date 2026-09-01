@@ -155,9 +155,21 @@ public sealed class FileSearchIndex
         string path)
     {
         var normalized = NormalizePath(path);
+        if (!target.TryGetValue(normalized, out var indexedItem))
+        {
+            return;
+        }
+
+        if (indexedItem.Kind != SearchItemKind.Folder)
+        {
+            target.Remove(normalized);
+            return;
+        }
+
         var prefix = DescendantPrefix(normalized);
         foreach (var key in target.Keys
-                     .Where(key => PathEquals(key, normalized) || key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                     .Where(key => string.Equals(key, normalized, StringComparison.OrdinalIgnoreCase)
+                         || key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                      .ToList())
         {
             target.Remove(key);
@@ -171,9 +183,21 @@ public sealed class FileSearchIndex
     {
         var oldNormalized = NormalizePath(oldPath);
         var newNormalized = NormalizePath(newPath);
+        if (!target.TryGetValue(oldNormalized, out var indexedItem))
+        {
+            return;
+        }
+
+        if (indexedItem.Kind != SearchItemKind.Folder)
+        {
+            target.Remove(oldNormalized);
+            target[newNormalized] = MoveEntry(indexedItem, newNormalized);
+            return;
+        }
+
         var prefix = DescendantPrefix(oldNormalized);
         var affected = target.Values
-            .Where(item => PathEquals(item.FullPath, oldNormalized)
+            .Where(item => string.Equals(item.FullPath, oldNormalized, StringComparison.OrdinalIgnoreCase)
                 || item.FullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
             .ToList();
 
@@ -184,14 +208,17 @@ public sealed class FileSearchIndex
                 ? string.Empty
                 : item.FullPath[oldNormalized.Length..];
             var movedPath = newNormalized + suffix;
-            target[movedPath] = item with
-            {
-                FullPath = movedPath,
-                Name = Path.GetFileName(movedPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
-                ParentPath = Path.GetDirectoryName(movedPath) ?? string.Empty
-            };
+            target[movedPath] = MoveEntry(item, movedPath);
         }
     }
+
+    private static FileIndexEntry MoveEntry(FileIndexEntry item, string movedPath) =>
+        item with
+        {
+            FullPath = movedPath,
+            Name = Path.GetFileName(movedPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
+            ParentPath = Path.GetDirectoryName(movedPath) ?? string.Empty
+        };
 
     private static bool IsInScope(string fullPath, SearchQuery query)
     {
@@ -241,6 +268,4 @@ public sealed class FileSearchIndex
             ? normalizedPath
             : normalizedPath + Path.DirectorySeparatorChar;
 
-    private static bool PathEquals(string left, string right) =>
-        string.Equals(NormalizePath(left), NormalizePath(right), StringComparison.OrdinalIgnoreCase);
 }
