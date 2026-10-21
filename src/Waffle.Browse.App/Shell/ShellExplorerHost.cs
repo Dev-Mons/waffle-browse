@@ -37,6 +37,8 @@ public sealed class ShellExplorerHost : HwndHost
     private readonly ShellNativeFocusManager nativeFocusManager = new();
     private readonly ShellViewActivationManager viewActivationManager = new();
     private readonly ShellFocusedItemSelectionManager focusedItemSelectionManager = new();
+    private readonly NativeShellImeCompositionManager imeCompositionManager = new();
+    private readonly NativeShellKeyboardWindowSubclass keyboardWindowSubclass;
     private uint browserEventsCookie;
     private IntPtr hostWindow;
     private IntPtr shellViewWindow;
@@ -50,11 +52,15 @@ public sealed class ShellExplorerHost : HwndHost
     private bool isBrowserVisible;
     private bool isBrowserCoverVisible;
     private bool isPresentationRequested = true;
+    private bool resetTypeToSelectBeforeNextCharacter;
+    private NativeImeState? lastImeState;
     private int browserRevealFramesRemaining;
 
     public ShellExplorerHost(string initialPath)
     {
         pendingPath = initialPath;
+        keyboardWindowSubclass = new NativeShellKeyboardWindowSubclass(
+            (window, message) => _ = SynchronizeNativeImeState(window, message));
     }
 
     public event EventHandler<string>? NavigationCompleted;
@@ -108,6 +114,80 @@ public sealed class ShellExplorerHost : HwndHost
         }
 
         return false;
+    }
+
+    public bool SynchronizeNativeImeState(IntPtr window, MSG msg)
+    {
+        var targetWindow = ResolveNativeKeyboardTarget(window);
+        if (!ContainsNativeWindow(targetWindow)
+            || msg.message is not NativeShellKeyboardInputClassifier.WmKeyDown
+                and not NativeShellKeyboardInputClassifier.WmSysKeyDown)
+        {
+            return false;
+        }
+
+        if (NativeShellKeyboardInputClassifier.IsImeModeTransition(msg.message, msg.wParam, msg.lParam))
+        {
+            resetTypeToSelectBeforeNextCharacter = true;
+            return false;
+        }
+
+        var virtualKey = unchecked((int)msg.wParam.ToInt64());
+        if (resetTypeToSelectBeforeNextCharacter
+            && NativeShellKeyboardInputClassifier.IsTypeToSelectCharacter(virtualKey))
+        {
+            resetTypeToSelectBeforeNextCharacter = false;
+            _ = imeCompositionManager.CancelActiveComposition(targetWindow);
+            ResetNativeTypeToSelect(targetWindow, msg);
+            return true;
+        }
+
+        if (!imeCompositionManager.TryGetState(targetWindow, out var imeState))
+        {
+            return false;
+        }
+
+        var stateChanged = lastImeState is { } previousState && previousState != imeState;
+        lastImeState = imeState;
+        ApplicationDiagnosticLogger.Write(
+            "shell.ime-state",
+            $"open={imeState.IsOpen};conversionMode={imeState.ConversionMode};changed={stateChanged}");
+        if (!stateChanged)
+        {
+            return false;
+        }
+
+        _ = imeCompositionManager.CancelActiveComposition(targetWindow);
+        ResetNativeTypeToSelect(targetWindow, msg);
+        return true;
+    }
+
+    public bool ResetNativeTypeToSelect(IntPtr window)
+    {
+        var targetWindow = ResolveNativeKeyboardTarget(window);
+        if (!ContainsNativeWindow(targetWindow))
+        {
+            return false;
+        }
+
+        _ = imeCompositionManager.CancelActiveComposition(targetWindow);
+        ApplicationDiagnosticLogger.Write("shell.type-to-select-reset");
+        ResetNativeTypeToSelect(targetWindow, new MSG());
+        return true;
+    }
+
+    private void ResetNativeTypeToSelect(IntPtr targetWindow, MSG sourceMessage)
+    {
+        var cancelMessage = sourceMessage;
+        cancelMessage.hwnd = targetWindow;
+        cancelMessage.message = NativeShellKeyboardInputClassifier.WmKeyDown;
+        cancelMessage.wParam = new IntPtr(NativeShellKeyboardInputClassifier.VkEscape);
+        cancelMessage.lParam = IntPtr.Zero;
+        if (!TryTranslateBrowserAccelerator(targetWindow, cancelMessage))
+        {
+            SendMessage(targetWindow, cancelMessage.message, cancelMessage.wParam, cancelMessage.lParam);
+        }
+
     }
 
     private bool TryTranslateBrowserAccelerator(IntPtr targetWindow, MSG msg)
@@ -358,6 +438,7 @@ public sealed class ShellExplorerHost : HwndHost
     {
         using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation("explorer-browser.destroy");
         diagnosticOperation.Stage("stop-rendering");
+        keyboardWindowSubclass.Dispose();
         System.Windows.Media.CompositionTarget.Rendering -= OnBrowserRevealFrame;
         isBrowserRevealScheduled = false;
         isBrowserVisible = false;
@@ -754,6 +835,10 @@ public sealed class ShellExplorerHost : HwndHost
         }
 
         shellViewWindow = viewWindow;
+        var subclassedWindowCount = keyboardWindowSubclass.AttachTree(viewWindow);
+        ApplicationDiagnosticLogger.Write(
+            "shell.ime-subclass-attached",
+            $"windowCount={subclassedWindowCount}");
     }
 
     private void ApplyFolderSettings()

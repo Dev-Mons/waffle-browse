@@ -104,6 +104,16 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
         return shellHost.ForwardNativeKeyboardInput(window, msg);
     }
 
+    public bool SynchronizeNativeImeState(IntPtr window, MSG msg)
+    {
+        return shellHost.SynchronizeNativeImeState(window, msg);
+    }
+
+    public bool ResetNativeTypeToSelect(IntPtr window)
+    {
+        return shellHost.ResetNativeTypeToSelect(window);
+    }
+
     public bool SelectFocusedShellItem(ShellFocusedItemSelectionMode mode)
     {
         return shellHost.SelectFocusedShellItem(mode);

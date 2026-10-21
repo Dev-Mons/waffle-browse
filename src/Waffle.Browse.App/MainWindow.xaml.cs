@@ -68,6 +68,7 @@ public partial class MainWindow : Window
     private bool isApplyingSettingsToUi;
     private bool isUpdatingSearchBox;
     private bool shouldRestoreMaximized;
+    private bool isImeTypeToSelectResetPending;
     private WindowState lastNonMinimizedWindowState = WindowState.Normal;
     private readonly Dictionary<Guid, ExplorerPanelControl> panelControlsById = [];
     private HwndSource? windowSource;
@@ -114,6 +115,7 @@ public partial class MainWindow : Window
                     $"objectId={objectId};childId={childId}"),
                 DispatcherPriority.Background));
         ComponentDispatcher.ThreadFilterMessage += OnThreadFilterMessage;
+        InputMethod.Current.StateChanged += OnInputMethodStateChanged;
         ApplicationDiagnosticLogger.Write("main-window.constructed");
     }
 
@@ -162,6 +164,7 @@ public partial class MainWindow : Window
             indexCancellation.Dispose();
             operation.Stage("detach-application-events");
             ComponentDispatcher.ThreadFilterMessage -= OnThreadFilterMessage;
+            InputMethod.Current.StateChanged -= OnInputMethodStateChanged;
             StateChanged -= OnWindowStateChanged;
             operation.Stage("save-state");
             SaveSettings();
@@ -531,6 +534,8 @@ public partial class MainWindow : Window
             return;
         }
 
+        SynchronizeNativeShellImeState(msg);
+
         if (TryForwardNativeShellKeyboardInput(msg, ref handled))
         {
             return;
@@ -560,6 +565,61 @@ public partial class MainWindow : Window
             FolderNavigationShortcutMapper.ToAction(shortcut),
             "Navigation updated.");
         handled = true;
+    }
+
+    private void SynchronizeNativeShellImeState(MSG msg)
+    {
+        var focusedWindow = GetFocus();
+        foreach (var control in panelControlsById.Values)
+        {
+            if (!control.ContainsNativeFocus(focusedWindow))
+            {
+                continue;
+            }
+
+            _ = control.SynchronizeNativeImeState(focusedWindow, msg);
+            return;
+        }
+    }
+
+    private void OnInputMethodStateChanged(object sender, InputMethodStateChangedEventArgs e)
+    {
+        if (!e.IsImeStateChanged || isImeTypeToSelectResetPending)
+        {
+            return;
+        }
+
+        isImeTypeToSelectResetPending = true;
+        Dispatcher.BeginInvoke(ResetFocusedNativeTypeToSelectAfterImeChange, DispatcherPriority.Background);
+    }
+
+    private void ResetFocusedNativeTypeToSelectAfterImeChange()
+    {
+        try
+        {
+            if (!IsVisible || IsNativeShellRenameActive())
+            {
+                return;
+            }
+
+            var focusedWindow = GetFocus();
+            foreach (var control in panelControlsById.Values)
+            {
+                if (!control.ContainsNativeFocus(focusedWindow))
+                {
+                    continue;
+                }
+
+                _ = control.ResetNativeTypeToSelect(focusedWindow);
+                return;
+            }
+        }
+        finally
+        {
+            // Keep the guard raised while the native cancellation runs because
+            // cancelling composition may itself raise another IME state event.
+            isImeTypeToSelectResetPending = false;
+        }
     }
 
     private bool TryForwardNativeShellKeyboardInput(MSG msg, ref bool handled)

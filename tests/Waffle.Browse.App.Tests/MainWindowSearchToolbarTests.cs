@@ -116,6 +116,24 @@ internal static class MainWindowSearchToolbarTests
         }
     }
 
+    public static void ImeStateChangesResetNativeTypeToSelect()
+    {
+        var source = File.ReadAllText(FindRepositoryFile(@"src\Waffle.Browse.App\MainWindow.xaml.cs"));
+        foreach (var expected in new[]
+                 {
+                     "InputMethod.Current.StateChanged += OnInputMethodStateChanged;",
+                     "Dispatcher.BeginInvoke(ResetFocusedNativeTypeToSelectAfterImeChange, DispatcherPriority.Background);",
+                     "if (IsNativeShellRenameActive())",
+                     "control.ResetNativeTypeToSelect(focusedWindow)"
+                 })
+        {
+            if (!source.Contains(expected, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("IME state changes should reset native type-to-select outside inline rename.");
+            }
+        }
+    }
+
     private static string FindRepositoryFile(string relativePath)
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
