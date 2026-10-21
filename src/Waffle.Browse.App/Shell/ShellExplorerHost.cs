@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
@@ -516,7 +517,7 @@ public sealed class ShellExplorerHost : HwndHost
             browser?.BrowseToIDList(pidl, 0);
             return true;
         }
-        catch (COMException)
+        catch (Exception ex) when (IsRecoverableNavigationException(ex))
         {
             // Invalid, deleted, or inaccessible paths are normalized at restore time.
             return false;
@@ -529,6 +530,11 @@ public sealed class ShellExplorerHost : HwndHost
             }
         }
     }
+
+    // PreserveSig = false maps well-known HRESULTs to specific exceptions, so a
+    // missing folder (0x80070002/0x80070003) arrives as an IOException, not a COMException.
+    internal static bool IsRecoverableNavigationException(Exception exception) =>
+        exception is COMException or IOException or UnauthorizedAccessException;
 
     private static void ReleaseComObject(object? instance)
     {
