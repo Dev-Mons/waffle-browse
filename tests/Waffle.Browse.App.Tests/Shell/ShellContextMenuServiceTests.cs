@@ -23,7 +23,12 @@ internal static class ShellContextMenuServiceTests
             "SHGetDesktopFolder(",
             "DataObjectIid",
             "SHMultiFileProperties(",
-            "SHFileOperation(ref operation)"
+            "SHFileOperation(ref operationInfo)",
+            "ApplicationDiagnosticLogger.BeginOperation(",
+            "operation.Stage(\"track-popup-menu\")",
+            "operation.Stage(\"invoke-command\"",
+            "operation.Stage(\"shell-file-operation\"",
+            "operation.Stage(\"show-multi-file-properties\")"
         };
 
         if (requiredFragments.Any(fragment => !code.Contains(fragment, StringComparison.Ordinal)))

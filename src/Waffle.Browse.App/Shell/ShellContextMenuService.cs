@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using Waffle.Browse.App.Diagnostics;
 
 namespace Waffle.Browse.App.Shell;
 
@@ -44,6 +45,9 @@ internal sealed class ShellContextMenuService
             return false;
         }
 
+        using var operation = ApplicationDiagnosticLogger.BeginOperation(
+            "shell.context-menu",
+            $"selectionCount={paths.Count}");
         var selectedPaths = paths
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
@@ -56,6 +60,7 @@ internal sealed class ShellContextMenuService
         HwndSourceHook? menuHook = null;
         try
         {
+            operation.Stage("parse-display-names", $"selectionCount={selectedPaths.Length}");
             foreach (var path in selectedPaths)
             {
                 if (SHParseDisplayName(path, IntPtr.Zero, out var pidl, 0, out _) < 0 || pidl == IntPtr.Zero)
@@ -66,6 +71,7 @@ internal sealed class ShellContextMenuService
                 absolutePidls.Add(pidl);
             }
 
+            operation.Stage("bind-parent");
             var shellFolderIid = ShellFolderIid;
             if (SHBindToParent(absolutePidls[0], ref shellFolderIid, out parentFolder, out _) < 0
                 || parentFolder is null)
@@ -78,6 +84,7 @@ internal sealed class ShellContextMenuService
                 : [absolutePidls[0]];
             var childPidls = menuPidls.Select(ILFindLastID).ToArray();
             var contextMenuIid = ContextMenuIid;
+            operation.Stage("get-ui-object", $"menuItemCount={childPidls.Length}");
             if (parentFolder.GetUIObjectOf(
                     ownerWindow,
                     (uint)childPidls.Length,
@@ -99,6 +106,7 @@ internal sealed class ShellContextMenuService
                 Marshal.Release(contextMenuPointer);
             }
 
+            operation.Stage("create-popup-menu");
             popupMenu = CreatePopupMenu();
             if (popupMenu == IntPtr.Zero)
             {
@@ -106,7 +114,10 @@ internal sealed class ShellContextMenuService
             }
 
             var queryFlags = ContextMenuExplore | (shiftDown ? ContextMenuExtendedVerbs : 0);
-            if (contextMenu.QueryContextMenu(popupMenu, 0, FirstCommandId, LastCommandId, queryFlags) < 0)
+            operation.Stage("query-context-menu", $"extended={shiftDown}");
+            var queryResult = contextMenu.QueryContextMenu(popupMenu, 0, FirstCommandId, LastCommandId, queryFlags);
+            operation.Stage("query-context-menu-returned", $"hresult=0x{queryResult:X8}");
+            if (queryResult < 0)
             {
                 return false;
             }
@@ -116,10 +127,13 @@ internal sealed class ShellContextMenuService
                 HandleMenuMessage(contextMenu, message, wParam, lParam, ref handled);
             windowSource?.AddHook(menuHook);
 
-            _ = SetForegroundWindow(ownerWindow);
+            operation.Stage("set-foreground-window");
+            var foregroundResult = SetForegroundWindow(ownerWindow);
+            operation.Stage("set-foreground-window-returned", $"result={foregroundResult}");
             uint selectedCommand;
             try
             {
+                operation.Stage("track-popup-menu");
                 selectedCommand = TrackPopupMenuEx(
                     popupMenu,
                     TrackPopupRightButton | TrackPopupReturnCommand,
@@ -135,6 +149,7 @@ internal sealed class ShellContextMenuService
                 _ = PostMessage(ownerWindow, WmNull, IntPtr.Zero, IntPtr.Zero);
             }
 
+            operation.Stage("track-popup-menu-returned", $"command={selectedCommand}");
             if (selectedCommand != 0)
             {
                 var commandIdOffset = selectedCommand - FirstCommandId;
@@ -145,7 +160,8 @@ internal sealed class ShellContextMenuService
                         commandIdOffset,
                         ownerWindow,
                         selectedPaths,
-                        absolutePidls))
+                        absolutePidls,
+                        operation))
                 {
                     return true;
                 }
@@ -172,17 +188,21 @@ internal sealed class ShellContextMenuService
                     Show = ShowNormal,
                     InvokePoint = new NativePoint(screenX, screenY)
                 };
-                _ = contextMenu.InvokeCommand(ref command);
+                operation.Stage("invoke-command", $"commandOffset={commandIdOffset}");
+                var invokeResult = contextMenu.InvokeCommand(ref command);
+                operation.Stage("invoke-command-returned", $"hresult=0x{invokeResult:X8}");
             }
 
             return true;
         }
         catch (Exception ex) when (ex is COMException or ExternalException or InvalidCastException or ArgumentException)
         {
+            operation.Fail(ex);
             return false;
         }
         finally
         {
+            operation.Stage("cleanup");
             if (menuHook is not null)
             {
                 windowSource?.RemoveHook(menuHook);
@@ -195,12 +215,16 @@ internal sealed class ShellContextMenuService
 
             if (contextMenu is not null && Marshal.IsComObject(contextMenu))
             {
+                operation.Stage("release-context-menu");
                 Marshal.FinalReleaseComObject(contextMenu);
+                operation.Stage("release-context-menu-returned");
             }
 
             if (parentFolder is not null && Marshal.IsComObject(parentFolder))
             {
+                operation.Stage("release-parent-folder");
                 Marshal.FinalReleaseComObject(parentFolder);
+                operation.Stage("release-parent-folder-returned");
             }
 
             foreach (var pidl in absolutePidls)
@@ -229,43 +253,60 @@ internal sealed class ShellContextMenuService
         uint commandIdOffset,
         IntPtr ownerWindow,
         IReadOnlyList<string> paths,
-        IReadOnlyList<IntPtr> absolutePidls)
+        IReadOnlyList<IntPtr> absolutePidls,
+        DiagnosticOperation operation)
     {
+        operation.Stage("get-canonical-verb", $"commandOffset={commandIdOffset}");
         var canonicalVerb = GetCanonicalVerb(contextMenu, commandIdOffset);
+        var verbCategory = string.Equals(canonicalVerb, "properties", StringComparison.OrdinalIgnoreCase)
+            ? "properties"
+            : string.Equals(canonicalVerb, "delete", StringComparison.OrdinalIgnoreCase)
+                ? "delete"
+                : string.IsNullOrWhiteSpace(canonicalVerb) ? "unknown" : "other";
+        operation.Stage("canonical-verb-resolved", $"verb={verbCategory}");
         if (string.Equals(canonicalVerb, "properties", StringComparison.OrdinalIgnoreCase))
         {
-            _ = TryShowSelectionProperties(ownerWindow, absolutePidls);
+            _ = TryShowSelectionProperties(ownerWindow, absolutePidls, operation);
             return true;
         }
 
         if (string.Equals(canonicalVerb, "delete", StringComparison.OrdinalIgnoreCase))
         {
-            var operation = new FileOperationInfo
+            var operationInfo = new FileOperationInfo
             {
                 OwnerWindow = ownerWindow,
                 Operation = FileOperationDelete,
                 Source = string.Join('\0', paths) + "\0\0",
                 Flags = FileOperationAllowUndo | FileOperationWantNukeWarning
             };
-            _ = SHFileOperation(ref operation);
+            operation.Stage("shell-file-operation", $"selectionCount={paths.Count}");
+            var fileOperationResult = SHFileOperation(ref operationInfo);
+            operation.Stage(
+                "shell-file-operation-returned",
+                $"result={fileOperationResult};aborted={operationInfo.OperationsAborted}");
             return true;
         }
 
         return false;
     }
 
-    private static bool TryShowSelectionProperties(IntPtr ownerWindow, IReadOnlyList<IntPtr> absolutePidls)
+    private static bool TryShowSelectionProperties(
+        IntPtr ownerWindow,
+        IReadOnlyList<IntPtr> absolutePidls,
+        DiagnosticOperation operation)
     {
         IShellFolder? desktopFolder = null;
         var dataObjectPointer = IntPtr.Zero;
         try
         {
+            operation.Stage("get-desktop-folder");
             if (SHGetDesktopFolder(out desktopFolder) < 0 || desktopFolder is null)
             {
                 return false;
             }
 
             var dataObjectIid = DataObjectIid;
+            operation.Stage("get-selection-data-object", $"selectionCount={absolutePidls.Count}");
             if (desktopFolder.GetUIObjectOf(
                     ownerWindow,
                     (uint)absolutePidls.Count,
@@ -278,10 +319,14 @@ internal sealed class ShellContextMenuService
                 return false;
             }
 
-            return SHMultiFileProperties(dataObjectPointer, 0) >= 0;
+            operation.Stage("show-multi-file-properties");
+            var propertiesResult = SHMultiFileProperties(dataObjectPointer, 0);
+            operation.Stage("show-multi-file-properties-returned", $"hresult=0x{propertiesResult:X8}");
+            return propertiesResult >= 0;
         }
         finally
         {
+            operation.Stage("release-properties-data");
             if (dataObjectPointer != IntPtr.Zero)
             {
                 Marshal.Release(dataObjectPointer);
@@ -289,7 +334,9 @@ internal sealed class ShellContextMenuService
 
             if (desktopFolder is not null && Marshal.IsComObject(desktopFolder))
             {
+                operation.Stage("release-desktop-folder");
                 Marshal.FinalReleaseComObject(desktopFolder);
+                operation.Stage("release-desktop-folder-returned");
             }
         }
     }

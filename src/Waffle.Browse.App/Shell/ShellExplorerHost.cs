@@ -98,6 +98,11 @@ public sealed class ShellExplorerHost : HwndHost
             or NativeShellKeyboardInputClassifier.VkDown
             or NativeShellKeyboardInputClassifier.VkDelete)
         {
+            using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation(
+                "shell.send-key-message",
+                logTransitions: false,
+                slowThresholdMilliseconds: 500);
+            diagnosticOperation.Stage("send-message");
             SendMessage(targetWindow, msg.message, msg.wParam, msg.lParam);
             return true;
         }
@@ -112,8 +117,13 @@ public sealed class ShellExplorerHost : HwndHost
             return false;
         }
 
+        using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation(
+            "explorer-browser.translate-accelerator",
+            logTransitions: false,
+            slowThresholdMilliseconds: 500);
         try
         {
+            diagnosticOperation.Stage("query-input-object");
             if (browser is not IInputObject inputObject)
             {
                 return false;
@@ -121,14 +131,25 @@ public sealed class ShellExplorerHost : HwndHost
 
             var translated = msg;
             translated.hwnd = targetWindow;
-            return inputObject.TranslateAcceleratorIO(ref translated) == 0;
+            diagnosticOperation.Stage("translate-accelerator");
+            var result = inputObject.TranslateAcceleratorIO(ref translated);
+            if (result < 0)
+            {
+                ApplicationDiagnosticLogger.Write(
+                    "shell.com-failure",
+                    $"operation=translate-accelerator;hresult=0x{result:X8}");
+            }
+
+            return result == 0;
         }
-        catch (COMException)
+        catch (COMException ex)
         {
+            diagnosticOperation.Fail(ex);
             return false;
         }
-        catch (InvalidCastException)
+        catch (InvalidCastException ex)
         {
+            diagnosticOperation.Fail(ex);
             return false;
         }
     }
@@ -140,9 +161,14 @@ public sealed class ShellExplorerHost : HwndHost
             return false;
         }
 
+        using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation(
+            "explorer-browser.select-focused-item",
+            logTransitions: false,
+            slowThresholdMilliseconds: 500);
         object? viewObject = null;
         try
         {
+            diagnosticOperation.Stage("get-current-view");
             var folderViewIid = FolderViewIid;
             browser.GetCurrentView(ref folderViewIid, out viewObject);
             if (viewObject is not IFolderView folderView)
@@ -150,6 +176,7 @@ public sealed class ShellExplorerHost : HwndHost
                 return false;
             }
 
+            diagnosticOperation.Stage("select-item");
             var selected = focusedItemSelectionManager.SelectFocusedItem(
                 () => (folderView.GetFocusedItem(out var item), item),
                 folderView.SelectItem,
@@ -158,16 +185,19 @@ public sealed class ShellExplorerHost : HwndHost
             TraceSelectionState(folderView, mode, selected);
             return selected;
         }
-        catch (COMException)
+        catch (COMException ex)
         {
+            diagnosticOperation.Fail(ex);
             return false;
         }
-        catch (InvalidCastException)
+        catch (InvalidCastException ex)
         {
+            diagnosticOperation.Fail(ex);
             return false;
         }
         finally
         {
+            diagnosticOperation.Stage("release-current-view");
             ReleaseComObject(viewObject);
         }
     }
@@ -179,23 +209,32 @@ public sealed class ShellExplorerHost : HwndHost
             return false;
         }
 
+        using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation(
+            "explorer-browser.resolve-view-for-activation",
+            logTransitions: false,
+            slowThresholdMilliseconds: 500);
         object? viewObject = null;
         try
         {
+            diagnosticOperation.Stage("get-current-view");
             var shellViewIid = ShellViewIid;
             browser.GetCurrentView(ref shellViewIid, out viewObject);
+            diagnosticOperation.Stage("activate-view");
             return viewObject is IShellView shellView && ActivateShellViewWithFocus(shellView);
         }
-        catch (COMException)
+        catch (COMException ex)
         {
+            diagnosticOperation.Fail(ex);
             return false;
         }
-        catch (InvalidCastException)
+        catch (InvalidCastException ex)
         {
+            diagnosticOperation.Fail(ex);
             return false;
         }
         finally
         {
+            diagnosticOperation.Stage("release-current-view");
             ReleaseComObject(viewObject);
         }
     }
@@ -252,7 +291,9 @@ public sealed class ShellExplorerHost : HwndHost
 
     protected override HandleRef BuildWindowCore(HandleRef hwndParent)
     {
+        using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation("explorer-browser.create");
         var initialBounds = GetInitialBrowserBounds();
+        diagnosticOperation.Stage("create-host-window");
         hostWindow = CreateWindowEx(
             0,
             "static",
@@ -274,6 +315,7 @@ public sealed class ShellExplorerHost : HwndHost
             throw new InvalidOperationException("Could not create the Explorer host window.");
         }
 
+        diagnosticOperation.Stage("create-browser-com-object");
         var createdBrowser = CreateExplorerBrowser();
         var bounds = GetHostClientBounds(initialBounds);
         var settings = new FolderSettings
@@ -281,12 +323,15 @@ public sealed class ShellExplorerHost : HwndHost
             ViewMode = (FolderViewMode)ShellFolderViewSettings.DetailsViewMode,
             Flags = (FolderFlags)ShellFolderViewSettings.InitialFlags
         };
+        diagnosticOperation.Stage("initialize-browser");
         createdBrowser.Initialize(hostWindow, ref bounds, ref settings);
         browser = createdBrowser;
+        diagnosticOperation.Stage("create-browser-cover");
         CreateBrowserCover(bounds);
         SynchronizeBrowserBounds();
         ApplyCurrentFolderViewFlags();
         browserEvents = new ExplorerBrowserEvents(OnBrowserNavigationCompleted, OnBrowserViewCreated);
+        diagnosticOperation.Stage("advise-browser-events");
         browser.Advise(browserEvents, out browserEventsCookie);
 
         Dispatcher.BeginInvoke(() =>
@@ -305,11 +350,14 @@ public sealed class ShellExplorerHost : HwndHost
             }
         }, DispatcherPriority.Loaded);
 
+        diagnosticOperation.Complete();
         return new HandleRef(this, hostWindow);
     }
 
     protected override void DestroyWindowCore(HandleRef hwnd)
     {
+        using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation("explorer-browser.destroy");
+        diagnosticOperation.Stage("stop-rendering");
         System.Windows.Media.CompositionTarget.Rendering -= OnBrowserRevealFrame;
         isBrowserRevealScheduled = false;
         isBrowserVisible = false;
@@ -319,16 +367,20 @@ public sealed class ShellExplorerHost : HwndHost
         {
             if (browserEventsCookie != 0)
             {
+                diagnosticOperation.Stage("unadvise-browser-events");
                 browser.Unadvise(browserEventsCookie);
                 browserEventsCookie = 0;
             }
 
+            diagnosticOperation.Stage("destroy-browser");
             browser.Destroy();
+            diagnosticOperation.Stage("release-browser-com-object");
             Marshal.FinalReleaseComObject(browser);
             browser = null;
             browserEvents = null;
         }
 
+        diagnosticOperation.Stage("destroy-native-windows");
         if (browserCoverWindow != IntPtr.Zero)
         {
             DestroyWindow(browserCoverWindow);
@@ -346,6 +398,8 @@ public sealed class ShellExplorerHost : HwndHost
             DestroyWindow(hostWindow);
             hostWindow = IntPtr.Zero;
         }
+
+        diagnosticOperation.Complete();
     }
 
     protected override IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -510,20 +564,25 @@ public sealed class ShellExplorerHost : HwndHost
 
     private bool BrowseToPath(string path)
     {
+        using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation("explorer-browser.browse");
         IntPtr pidl = IntPtr.Zero;
         try
         {
+            diagnosticOperation.Stage("parse-display-name");
             SHParseDisplayName(path, IntPtr.Zero, out pidl, 0, out _);
+            diagnosticOperation.Stage("browse-to-id-list");
             browser?.BrowseToIDList(pidl, 0);
             return true;
         }
         catch (Exception ex) when (IsRecoverableNavigationException(ex))
         {
             // Invalid, deleted, or inaccessible paths are normalized at restore time.
+            diagnosticOperation.Fail(ex);
             return false;
         }
         finally
         {
+            diagnosticOperation.Stage("free-pidl");
             if (pidl != IntPtr.Zero)
             {
                 ILFree(pidl);
@@ -546,11 +605,18 @@ public sealed class ShellExplorerHost : HwndHost
 
     private void OnBrowserNavigationCompleted(IntPtr pidl)
     {
+        using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation(
+            "explorer-browser.navigation-completed");
+        diagnosticOperation.Stage("apply-folder-settings");
         ApplyFolderSettings();
+        diagnosticOperation.Stage("apply-folder-flags");
         ApplyCurrentFolderViewFlags();
+        diagnosticOperation.Stage("activate-view");
         ActivateShellViewWithFocus();
+        diagnosticOperation.Stage("schedule-reveal");
         isInitialNavigationComplete = true;
         ScheduleBrowserReveal();
+        diagnosticOperation.Stage("resolve-path");
         var path = PathFromPidl(pidl);
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -563,12 +629,18 @@ public sealed class ShellExplorerHost : HwndHost
 
     private void OnBrowserViewCreated(object view)
     {
+        using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation(
+            "explorer-browser.view-created");
+        diagnosticOperation.Stage("apply-folder-settings");
         ApplyFolderSettings();
+        diagnosticOperation.Stage("apply-folder-flags");
         ApplyCurrentFolderViewFlags();
+        diagnosticOperation.Stage("schedule-reveal");
         isInitialViewCreated = true;
         ScheduleBrowserReveal();
         if (view is IShellView shellView)
         {
+            diagnosticOperation.Stage("capture-and-activate-view");
             CaptureShellViewWindow(shellView);
             ActivateShellViewWithFocus(shellView);
         }
@@ -619,8 +691,33 @@ public sealed class ShellExplorerHost : HwndHost
 
     private bool ActivateShellViewWithFocus(IShellView shellView)
     {
+        using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation(
+            "explorer-browser.activate-view",
+            logTransitions: false,
+            slowThresholdMilliseconds: 500);
+        diagnosticOperation.Stage("capture-view-window");
         CaptureShellViewWindow(shellView);
-        return viewActivationManager.ActivateWithFocus(shellView.UIActivate);
+        return viewActivationManager.ActivateWithFocus(state =>
+        {
+            diagnosticOperation.Stage($"ui-activate-{state}");
+            try
+            {
+                var result = shellView.UIActivate(state);
+                if (result < 0)
+                {
+                    ApplicationDiagnosticLogger.Write(
+                        "shell.com-failure",
+                        $"operation=ui-activate;state={state};hresult=0x{result:X8}");
+                }
+
+                return result;
+            }
+            catch (Exception ex) when (ex is COMException or InvalidCastException)
+            {
+                diagnosticOperation.Fail(ex, $"state={state}");
+                throw;
+            }
+        });
     }
 
     private bool FocusShellViewWindow()
@@ -666,6 +763,10 @@ public sealed class ShellExplorerHost : HwndHost
             return;
         }
 
+        using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation(
+            "explorer-browser.apply-folder-settings",
+            logTransitions: false,
+            slowThresholdMilliseconds: 500);
         var settings = new FolderSettings
         {
             ViewMode = (FolderViewMode)ShellFolderViewSettings.DetailsViewMode,
@@ -673,10 +774,12 @@ public sealed class ShellExplorerHost : HwndHost
         };
         try
         {
+            diagnosticOperation.Stage("set-folder-settings");
             browser.SetFolderSettings(ref settings);
         }
         catch (Exception ex) when (ex is COMException or ArgumentException)
         {
+            diagnosticOperation.Fail(ex);
         }
     }
 
@@ -687,9 +790,14 @@ public sealed class ShellExplorerHost : HwndHost
             return false;
         }
 
+        using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation(
+            "explorer-browser.apply-folder-flags",
+            logTransitions: false,
+            slowThresholdMilliseconds: 500);
         object? viewObject = null;
         try
         {
+            diagnosticOperation.Stage("get-current-view");
             var folderView2Iid = FolderView2Iid;
             browser.GetCurrentView(ref folderView2Iid, out viewObject);
             if (viewObject is not IFolderView2 folderView)
@@ -697,16 +805,27 @@ public sealed class ShellExplorerHost : HwndHost
                 return false;
             }
 
-            return folderView.SetCurrentFolderFlags(
+            diagnosticOperation.Stage("set-folder-flags");
+            var result = folderView.SetCurrentFolderFlags(
                 ShellFolderViewSettings.CurrentFolderFlagMask,
-                ShellFolderViewSettings.CurrentFolderFlags) >= 0;
+                ShellFolderViewSettings.CurrentFolderFlags);
+            if (result < 0)
+            {
+                ApplicationDiagnosticLogger.Write(
+                    "shell.com-failure",
+                    $"operation=set-folder-flags;hresult=0x{result:X8}");
+            }
+
+            return result >= 0;
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException)
         {
+            diagnosticOperation.Fail(ex);
             return false;
         }
         finally
         {
+            diagnosticOperation.Stage("release-current-view");
             ReleaseComObject(viewObject);
         }
     }

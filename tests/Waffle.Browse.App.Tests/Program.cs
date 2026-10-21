@@ -1,5 +1,6 @@
 using Waffle.Browse.App.Tests.Controls;
 using Waffle.Browse.App.Tests.Converters;
+using Waffle.Browse.App.Tests.Diagnostics;
 using Waffle.Browse.App.Tests;
 using Waffle.Browse.App.Tests.Settings;
 using Waffle.Browse.App.Tests.Search;
@@ -11,6 +12,11 @@ var tests = new (string Name, Action Run)[]
     ("Search result sizes use Explorer-style kilobytes", ExplorerFileSizeConverterTests.BytesAreRoundedUpToExplorerKilobytes),
     ("Zero-byte search results show zero kilobytes", ExplorerFileSizeConverterTests.ZeroByteFilesShowZeroKilobytes),
     ("Search result folders keep size blank", ExplorerFileSizeConverterTests.MissingSizesStayBlank),
+    ("Diagnostic details are bounded, single-line, and redacted", ApplicationDiagnosticsTests.DiagnosticDetailsAreBoundedSingleLineAndRedacted),
+    ("Window diagnostic messages use a narrow allow-list", ApplicationDiagnosticsTests.WindowMessageTraceUsesNarrowAllowList),
+    ("System-command diagnostics omit key and pointer payloads", ApplicationDiagnosticsTests.SystemCommandTraceOmitsKeyAndPointerPayload),
+    ("Application diagnostics observe lifecycle without suppressing exceptions", ApplicationDiagnosticsTests.DiagnosticsObserveLifecycleWithoutSuppressingExceptions),
+    ("Native window diagnostics omit window titles", ApplicationDiagnosticsTests.NativeWindowSnapshotsDoNotRecordWindowTitles),
     ("Search result empty area clears selection", SearchResultsViewPointerTests.EmptyAreaClickClearsSelection),
     ("Search result empty area double-click does not open selection", SearchResultsViewPointerTests.EmptyAreaDoubleClickDoesNotOpenSelection),
     ("Search result row double-click still opens selection", SearchResultsViewPointerTests.ResultRowDoubleClickStillOpensSelection),

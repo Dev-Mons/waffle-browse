@@ -66,6 +66,25 @@ dotnet run --project src/Waffle.Browse.App/Waffle.Browse.App.csproj
 & ".\publish\win-x64\WaffleBrowse.exe"
 ```
 
+## 진단 로그
+
+앱은 간헐적인 창 비활성화와 Windows Shell 정지를 구분할 수 있도록 저빈도 진단 로그를
+`%LOCALAPPDATA%\Waffle Browse\diagnostics`에 기록합니다. 파일 이름은
+`app-<UTC 시각>-p<PID>.log` 형식이며 세션당 최대 4 MiB, 최근 10개 세션만 유지합니다.
+4 MiB에 도달하면 같은 파일에서 최신 진단 구간을 남기도록 순환합니다.
+파일 경로, 검색어, 창 제목은 일반 진단 이벤트에 기록하지 않습니다.
+
+문제가 발생하면 바로 종료하기 전에 약 10초 동안 기다린 뒤 작업 표시줄을 한 번 클릭하고,
+앱을 다시 실행한 후 `diagnostics` 폴더에서 문제 시각에 해당하는 이전 세션 로그를 확인합니다.
+상세 포커스 추적이 추가로 필요할 때만 아래처럼 기존 opt-in 로그를 켤 수 있습니다.
+
+```powershell
+$env:WAFFLE_BROWSE_FOCUS_TRACE = '1'
+dotnet run --project src/Waffle.Browse.App/Waffle.Browse.App.csproj
+```
+
+상세 포커스 로그는 `%LOCALAPPDATA%\Waffle Browse\focus-trace.log`에 기록됩니다.
+
 색인 범위는 사용자가 검색을 준비한 활성 탭 폴더 하나로 제한됩니다. 앱은 현재 사용자가 정상적으로 접근할 수 없는 항목을 건너뜁니다. 원시 볼륨, MFT/USN, 권한 상승, 보안 설정 변경은 사용하지 않습니다. 자세한 경계는 [안전한 파일 색인 설계](docs/waffle-native-file-index-plan.md)에 정리되어 있습니다.
 
 ## 현재 한계 / 향후 계획

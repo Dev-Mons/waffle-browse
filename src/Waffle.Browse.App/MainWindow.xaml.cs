@@ -71,6 +71,7 @@ public partial class MainWindow : Window
     private WindowState lastNonMinimizedWindowState = WindowState.Normal;
     private readonly Dictionary<Guid, ExplorerPanelControl> panelControlsById = [];
     private HwndSource? windowSource;
+    private WindowActivationWatchdog? windowActivationWatchdog;
 
     public MainWindow()
     {
@@ -113,57 +114,117 @@ public partial class MainWindow : Window
                     $"objectId={objectId};childId={childId}"),
                 DispatcherPriority.Background));
         ComponentDispatcher.ThreadFilterMessage += OnThreadFilterMessage;
+        ApplicationDiagnosticLogger.Write("main-window.constructed");
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        using var operation = ApplicationDiagnosticLogger.BeginOperation("main-window.load");
+        operation.Stage("load-layout");
         layoutState = layoutStore.LoadOrDefault(fallbackPath, Directory.Exists);
+        operation.Stage("render-layout");
         RenderLayout();
+        operation.Stage("update-ui");
         UpdateSearchBoxFromActiveTab();
         SetStatus("레이아웃을 복원했습니다.");
         UpdateFileIndexStatus();
+        operation.Complete($"panelCount={panelControlsById.Count}");
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
-        SaveWindowPlacement();
-        // Stop presenting the HWND before native Explorer children are torn down.
-        // Their destruction can otherwise expose a light system background.
-        Hide();
-        windowSource?.RemoveHook(OnWindowMessage);
-        windowSource = null;
-        nativeFocusEventTracer.Dispose();
-        searchDebounceTimer.Stop();
-        foreach (var panelControl in panelControlsById.Values)
+        using var operation = ApplicationDiagnosticLogger.BeginOperation("main-window.close");
+        try
         {
-            panelControl.Dispose();
+            operation.Stage("save-window-placement");
+            SaveWindowPlacement();
+            // Stop presenting the HWND before native Explorer children are torn down.
+            // Their destruction can otherwise expose a light system background.
+            operation.Stage("hide-window");
+            Hide();
+            operation.Stage("detach-window-hooks");
+            windowSource?.RemoveHook(OnWindowMessage);
+            windowSource = null;
+            nativeFocusEventTracer.Dispose();
+            searchDebounceTimer.Stop();
+            operation.Stage("dispose-panels", $"panelCount={panelControlsById.Count}");
+            foreach (var panelControl in panelControlsById.Values)
+            {
+                panelControl.Dispose();
+            }
+            panelControlsById.Clear();
+            operation.Stage("stop-indexer");
+            indexCancellation.Cancel();
+            activeFolderIndexCancellation?.Cancel();
+            activeFolderIndexCancellation?.Dispose();
+            waffleFileSearchProvider.IndexStatusChanged -= OnFileIndexStatusChanged;
+            waffleFileSearchProvider.Dispose();
+            indexCancellation.Dispose();
+            operation.Stage("detach-application-events");
+            ComponentDispatcher.ThreadFilterMessage -= OnThreadFilterMessage;
+            StateChanged -= OnWindowStateChanged;
+            operation.Stage("save-state");
+            SaveSettings();
+            SaveLayout();
+            operation.Complete();
         }
-        panelControlsById.Clear();
-        indexCancellation.Cancel();
-        activeFolderIndexCancellation?.Cancel();
-        activeFolderIndexCancellation?.Dispose();
-        waffleFileSearchProvider.IndexStatusChanged -= OnFileIndexStatusChanged;
-        waffleFileSearchProvider.Dispose();
-        indexCancellation.Dispose();
-        ComponentDispatcher.ThreadFilterMessage -= OnThreadFilterMessage;
-        StateChanged -= OnWindowStateChanged;
-        SaveSettings();
-        SaveLayout();
+        catch (Exception ex)
+        {
+            operation.Fail(ex);
+            throw;
+        }
     }
 
     private void OnWindowStateChanged(object? sender, EventArgs e)
     {
+        ApplicationDiagnosticLogger.Write(
+            "main-window.state-changed",
+            $"state={WindowState};active={IsActive};enabled={IsEnabled};visible={IsVisible}");
         if (WindowState != WindowState.Minimized)
         {
             lastNonMinimizedWindowState = WindowState;
         }
     }
 
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        ApplicationDiagnosticLogger.Write(
+            "main-window.activated",
+            $"state={WindowState};enabled={IsEnabled};visible={IsVisible}");
+    }
+
+    protected override void OnDeactivated(EventArgs e)
+    {
+        base.OnDeactivated(e);
+        ApplicationDiagnosticLogger.Write(
+            "main-window.deactivated",
+            $"state={WindowState};enabled={IsEnabled};visible={IsVisible}");
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        ApplicationDiagnosticLogger.Write("main-window.closed");
+        windowActivationWatchdog?.Dispose();
+        windowActivationWatchdog = null;
+        base.OnClosed(e);
+    }
+
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        windowSource = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+        var windowHandle = new WindowInteropHelper(this).Handle;
+        windowSource = HwndSource.FromHwnd(windowHandle);
         windowSource?.AddHook(OnWindowMessage);
+        windowActivationWatchdog = new WindowActivationWatchdog(
+            windowHandle,
+            Dispatcher,
+            () => $"active={IsActive},enabled={IsEnabled},visible={IsVisible}," +
+                $"state={WindowState},ownedWindows={OwnedWindows.Count}");
+        windowActivationWatchdog.Start();
+        ApplicationDiagnosticLogger.Write(
+            "main-window.source-initialized",
+            $"hwnd=0x{windowHandle.ToInt64():X}");
         ApplyNativeWindowTheme(settings.Theme);
 
         if (!shouldRestoreMaximized)
@@ -185,6 +246,7 @@ public partial class MainWindow : Window
         IntPtr lParam,
         ref bool handled)
     {
+        WindowActivationWatchdog.RecordWindowMessage(window, message, wParam, lParam);
         if (message == WmEraseBackground
             && PaintNativeWindowBackground(window, wParam))
         {
@@ -457,6 +519,11 @@ public partial class MainWindow : Window
             var renameKey = unchecked((int)msg.wParam.ToInt64());
             if (NativeShellRenameStateClassifier.ShouldRouteKeyToRenameEdit(msg.message, renameKey))
             {
+                using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation(
+                    "shell.rename-send-key-message",
+                    logTransitions: false,
+                    slowThresholdMilliseconds: 500);
+                diagnosticOperation.Stage("send-message");
                 SendMessage(GetFocus(), msg.message, msg.wParam, msg.lParam);
                 handled = true;
             }

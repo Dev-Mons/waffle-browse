@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
+using Waffle.Browse.App.Diagnostics;
 using Waffle.Browse.App.Settings;
 using Waffle.Browse.App.Search;
 using Waffle.Browse.App.Shell;
@@ -410,9 +411,12 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
         var payload = new DockDragPayload(Panel.Id, tab.Id);
         var data = new DataObject();
         data.SetData(TabDragPayload.Format, new TabDragPayload(payload.SourcePanelId, payload.TabId));
+        using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation("drag-drop.tab");
         try
         {
-            DragDrop.DoDragDrop(this, data, DragDropEffects.Move);
+            diagnosticOperation.Stage("do-drag-drop");
+            var effect = DragDrop.DoDragDrop(this, data, DragDropEffects.Move);
+            diagnosticOperation.Complete($"effect={effect}");
         }
         finally
         {

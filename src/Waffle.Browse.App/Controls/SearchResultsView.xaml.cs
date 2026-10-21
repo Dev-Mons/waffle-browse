@@ -10,6 +10,7 @@ using System.Windows.Media.Media3D;
 using System.Windows.Threading;
 using Waffle.Browse.Core.Docking;
 using Waffle.Browse.Core.Search;
+using Waffle.Browse.App.Diagnostics;
 using Waffle.Browse.App.Search;
 using Waffle.Browse.App.Shell;
 
@@ -137,19 +138,26 @@ public partial class SearchResultsView : UserControl, IDisposable
             return;
         }
 
+        using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation(
+            "search.refresh",
+            logTransitions: false,
+            slowThresholdMilliseconds: 500);
         var version = Interlocked.Increment(ref requestVersion);
         isQueryRunning = true;
         ResultStatusText.Text = "검색 중…";
         try
         {
+            diagnosticOperation.Stage("search-index");
             var requestResult = await requestCoordinator.SearchAsync(currentQuery);
             if (version != requestVersion || !requestResult.IsCurrent)
             {
+                diagnosticOperation.Stage("superseded");
                 return;
             }
 
             var response = requestResult.Response;
 
+            diagnosticOperation.Stage("apply-results", $"resultCount={response.Results.Count}");
             ShowStatus(response.Status);
             if (!response.Status.CanSearch)
             {
@@ -172,13 +180,16 @@ public partial class SearchResultsView : UserControl, IDisposable
         }
         catch (OperationCanceledException)
         {
+            diagnosticOperation.Stage("cancelled");
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or Win32Exception)
         {
+            diagnosticOperation.Fail(ex);
             ShowStatus(new SearchProviderStatus(SearchProviderStatusKind.Error, ex.Message, false));
         }
         catch (Exception ex)
         {
+            diagnosticOperation.Fail(ex);
             ShowStatus(new SearchProviderStatus(SearchProviderStatusKind.Error, ex.Message, false));
         }
         finally
@@ -274,7 +285,15 @@ public partial class SearchResultsView : UserControl, IDisposable
         }
 
         var data = CreateFileDropData(draggedResults.Select(result => result.FullPath));
-        DragDrop.DoDragDrop(ResultsList, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        using var diagnosticOperation = ApplicationDiagnosticLogger.BeginOperation(
+            "drag-drop.search-results",
+            $"itemCount={draggedResults.Length}");
+        diagnosticOperation.Stage("do-drag-drop");
+        var effect = DragDrop.DoDragDrop(
+            ResultsList,
+            data,
+            DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        diagnosticOperation.Complete($"effect={effect}");
         e.Handled = true;
     }
 
