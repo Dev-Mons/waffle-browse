@@ -15,9 +15,15 @@ if errorlevel 1 (
 )
 
 echo [1/2] Cleaning %OUTPUT% ...
-if exist "%OUTPUT%" rmdir /s /q "%OUTPUT%"
+rem Empty the directory but keep it: another process (a shell or window opened on it)
+rem can hold the folder itself, which only blocks deleting the folder, not publishing into it.
 if exist "%OUTPUT%" (
-    echo [ERROR] Could not clean the existing publish directory.
+    del /f /q /a "%OUTPUT%\*" >nul 2>nul
+    for /d %%D in ("%OUTPUT%\*") do rmdir /s /q "%%D"
+)
+dir /b /a "%OUTPUT%" 2>nul | findstr "^" >nul
+if not errorlevel 1 (
+    echo [ERROR] Could not clean the existing publish directory. Close any running WaffleBrowse.exe and try again.
     set "EXITCODE=1"
     goto :fail_with_code
 )
