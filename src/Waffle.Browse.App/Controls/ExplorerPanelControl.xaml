@@ -45,6 +45,7 @@
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  SelectionChanged="OnTabSelectionChanged"
                                  PreviewMouseLeftButtonDown="OnTabMouseLeftButtonDown"
+                                 PreviewMouseLeftButtonUp="OnTabMouseLeftButtonUp"
                                  PreviewMouseMove="OnTabPreviewMouseMove"
                                  DragEnter="OnTabStripDragEnter"
                                  DragLeave="OnTabStripDragLeave"

@@ -359,6 +359,9 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
         var tab = FindTabFromEvent(e);
         if (tab is null)
         {
+            // A stale drag candidate from an earlier tab click would otherwise start dragging
+            // that tab as soon as the pointer moves, reordering it on release.
+            ResetTabDragCandidate();
             TabAddRequested?.Invoke(this, new PanelTabRequestedEventArgs(Panel.Id, Guid.Empty));
             e.Handled = true;
             return;
@@ -393,9 +396,26 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
         }
     }
 
+    private void OnTabMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        ResetTabDragCandidate();
+    }
+
+    private void ResetTabDragCandidate()
+    {
+        dragStartPoint = null;
+        dragCandidateTabId = null;
+    }
+
     private void OnTabPreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (e.LeftButton != MouseButtonState.Pressed || dragStartPoint is null)
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            ResetTabDragCandidate();
+            return;
+        }
+
+        if (dragStartPoint is null)
         {
             return;
         }
@@ -430,8 +450,7 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
         }
         finally
         {
-            dragStartPoint = null;
-            dragCandidateTabId = null;
+            ResetTabDragCandidate();
             TabDragCompleted?.Invoke(this, EventArgs.Empty);
         }
     }

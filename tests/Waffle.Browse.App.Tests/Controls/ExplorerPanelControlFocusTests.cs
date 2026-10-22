@@ -1,4 +1,5 @@
 using System.IO;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -91,6 +92,41 @@ internal static class ExplorerPanelControlFocusTests
             if (!Equals(itemFocusableSetter?.Value, false))
             {
                 throw new InvalidOperationException("Tab items should not receive keyboard focus.");
+            }
+        });
+    }
+
+    public static void EmptyTabStripClickClearsStaleTabDragCandidate()
+    {
+        RunOnStaThread(() =>
+        {
+            ApplyTestResources();
+            var panel = CreatePanel();
+            var control = new ExplorerPanelControl(panel, isActive: true);
+            var tabsListBox = (ListBox)control.FindName("TabsListBox");
+            var dragStartPointField = typeof(ExplorerPanelControl).GetField("dragStartPoint", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var dragCandidateField = typeof(ExplorerPanelControl).GetField("dragCandidateTabId", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+            // Simulates an earlier click on the first tab whose drag state was never released.
+            dragStartPointField.SetValue(control, new Point(10, 10));
+            dragCandidateField.SetValue(control, panel.Tabs[0].Id);
+            var addRequested = false;
+            control.TabAddRequested += (_, _) => addRequested = true;
+
+            tabsListBox.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+            {
+                RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent,
+                Source = tabsListBox
+            });
+
+            if (!addRequested)
+            {
+                throw new InvalidOperationException("Clicking empty tab-strip space should request a new tab.");
+            }
+
+            if (dragStartPointField.GetValue(control) is not null || dragCandidateField.GetValue(control) is not null)
+            {
+                throw new InvalidOperationException("Adding a tab from empty space must not keep a previous tab as a drag candidate.");
             }
         });
     }
