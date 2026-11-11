@@ -95,6 +95,7 @@ public partial class MainWindow : Window
             buildOnInitialize: false);
 
         InitializeComponent();
+        Title = AppVersion.WindowTitle(Title);
         ApplySettingsToUi();
         RestoreWindowPlacement();
         StateChanged += OnWindowStateChanged;
@@ -1457,7 +1458,10 @@ public partial class MainWindow : Window
             ? activeTab.SearchQuery ?? string.Empty
             : string.Empty;
 
-        if (string.Equals(QuickSearchBox.Text, text, StringComparison.Ordinal))
+        // The query is stored trimmed, so "abc " in the box and "abc" in the tab are the
+        // same search. Overwriting here would drop the trailing space the user just typed
+        // and reset the caret to 0 mid-typing.
+        if (string.Equals(QuickSearchBox.Text.Trim(), text, StringComparison.Ordinal))
         {
             return;
         }
@@ -1466,6 +1470,8 @@ public partial class MainWindow : Window
         try
         {
             QuickSearchBox.Text = text;
+            // Assigning Text resets the caret to the start; keep it at the end.
+            QuickSearchBox.CaretIndex = text.Length;
         }
         finally
         {

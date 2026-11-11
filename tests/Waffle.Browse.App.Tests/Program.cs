@@ -9,6 +9,8 @@ using Waffle.Browse.App.Tests.Theming;
 
 var tests = new (string Name, Action Run)[]
 {
+    ("App version formats as Major.Minor.Patch", AppVersionTests.FormatUsesThreePartVersion),
+    ("Window title shows the app version", AppVersionTests.WindowTitleShowsAssemblyVersion),
     ("Search result sizes use Explorer-style kilobytes", ExplorerFileSizeConverterTests.BytesAreRoundedUpToExplorerKilobytes),
     ("Zero-byte search results show zero kilobytes", ExplorerFileSizeConverterTests.ZeroByteFilesShowZeroKilobytes),
     ("Search result folders keep size blank", ExplorerFileSizeConverterTests.MissingSizesStayBlank),

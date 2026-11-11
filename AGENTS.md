@@ -19,3 +19,15 @@ Index only files and folders that the current user can normally access and that 
 Prefer safe performance techniques such as incremental metadata updates, bounded parallelism, batching, caching, debouncing, efficient data structures, and documented filesystem notifications. Tests must use repository fixtures or temporary directories and must not scan unrelated user, system, credential, browser-profile, or security-product data.
 
 If a proposed implementation could affect a security control, permissions, protected system state, or data outside the configured indexing scope, stop before making changes. Explain the exact need, files/settings affected, risks, and a safer alternative, then wait for the user's explicit approval. A request for "fast indexing" is never permission to alter security controls or cross privilege boundaries.
+
+## Versioning (mandatory)
+
+The app version lives in one place: `<Version>` in `src/Waffle.Browse.App/Waffle.Browse.App.csproj` (shown in the window title as `Waffle Browse X.Y.Z`). Bump it as part of every change that alters app behavior, in the same commit:
+
+- Bug fix: increase the third number (`0.1.0` -> `0.1.1`).
+- New feature: increase the second number and reset the third to `0` (`0.1.3` -> `0.2.0`).
+- A change containing both a feature and fixes: bump once, as a feature.
+- Do not bump for changes that do not affect the shipped app (tests only, docs, build scripts).
+- Only the user decides when the first number changes.
+
+Mention the old and new version in the final report.
