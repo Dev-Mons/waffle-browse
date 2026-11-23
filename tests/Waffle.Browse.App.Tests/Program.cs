@@ -107,7 +107,7 @@ var tests = new (string Name, Action Run)[]
     ("Explorer panel active state does not resize shell host", ExplorerPanelControlFocusTests.ActiveStateUpdateDoesNotChangeLayoutThickness),
     ("Explorer panel active state does not rewrite content", ExplorerPanelControlFocusTests.ActiveStateUpdateDoesNotRewritePanelContent),
     ("Explorer panel tabs do not accept keyboard focus", ExplorerPanelControlFocusTests.TabsListBoxDoesNotAcceptKeyboardFocus),
-    ("Explorer panel empty tab-strip click clears stale drag candidate", ExplorerPanelControlFocusTests.EmptyTabStripClickClearsStaleTabDragCandidate),
+    ("Explorer panel empty tab-strip click adds no tab and clears stale drag candidate", ExplorerPanelControlFocusTests.EmptyTabStripClickClearsStaleTabDragCandidate),
     ("Explorer panel uses soft-grid chrome", ExplorerPanelControlVisualTests.ExplorerPanelUsesSoftGridChrome),
     ("Explorer panel tab drag uses insertion reorder only", ExplorerPanelControlVisualTests.TabDragUsesInsertionReorderOnly),
     ("UI settings store round-trips theme", UiSettingsStoreTests.UiSettingsStoreRoundTripsTheme),

@@ -359,10 +359,10 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
         var tab = FindTabFromEvent(e);
         if (tab is null)
         {
+            // Empty tab-strip space does nothing; new tabs come only from AddTabButton.
             // A stale drag candidate from an earlier tab click would otherwise start dragging
             // that tab as soon as the pointer moves, reordering it on release.
             ResetTabDragCandidate();
-            TabAddRequested?.Invoke(this, new PanelTabRequestedEventArgs(Panel.Id, Guid.Empty));
             e.Handled = true;
             return;
         }

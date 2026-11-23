@@ -119,14 +119,14 @@ internal static class ExplorerPanelControlFocusTests
                 Source = tabsListBox
             });
 
-            if (!addRequested)
+            if (addRequested)
             {
-                throw new InvalidOperationException("Clicking empty tab-strip space should request a new tab.");
+                throw new InvalidOperationException("Clicking empty tab-strip space must not request a new tab; only the add button does.");
             }
 
             if (dragStartPointField.GetValue(control) is not null || dragCandidateField.GetValue(control) is not null)
             {
-                throw new InvalidOperationException("Adding a tab from empty space must not keep a previous tab as a drag candidate.");
+                throw new InvalidOperationException("Clicking empty tab-strip space must not keep a previous tab as a drag candidate.");
             }
         });
     }
