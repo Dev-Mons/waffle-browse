@@ -38,8 +38,8 @@ Windows Explorer의 파일 목록 렌더링을 재사용하는 **멀티 패널 W
 
 ## 기술 스택
 
-- **.NET 9 / WPF (net9.0-windows)**
-- **C# 13**
+- **.NET 10 / WPF (net10.0-windows)**
+- **C# 14**
 - **Windows Shell COM interop**
 - Clean architecture-like layering:
   - `src/Waffle.Browse.Core` (도메인/상태/테스트)

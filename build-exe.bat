@@ -55,7 +55,7 @@ echo.
 echo Build completed.
 echo Output directory: %CD%\%OUTPUT%
 echo   App: WaffleBrowse.exe
-echo Note: The app requires .NET 9 Desktop Runtime (%RUNTIME%).
+echo Note: The app requires .NET 10 Desktop Runtime (%RUNTIME%).
 set "EXITCODE=0"
 goto :exit
 
