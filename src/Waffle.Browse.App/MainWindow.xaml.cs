@@ -59,6 +59,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? activeFolderIndexCancellation;
     private DispatcherOperation? pendingFileIndexStatusUpdate;
     private readonly DispatcherTimer searchDebounceTimer;
+    private readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly WindowNativeThemeApplier windowNativeThemeApplier = new();
     private readonly NativeFocusEventTracer nativeFocusEventTracer = new();
     private readonly NativeShellSelectionGestureTracker nativeShellSelectionGestureTracker = new();
@@ -95,6 +96,7 @@ public partial class MainWindow : Window
             buildOnInitialize: false);
 
         InitializeComponent();
+        statusTimer.Tick += OnStatusTimeout;
         Title = AppVersion.WindowTitle(Title);
         ApplySettingsToUi();
         RestoreWindowPlacement();
@@ -149,6 +151,7 @@ public partial class MainWindow : Window
             windowSource?.RemoveHook(OnWindowMessage);
             windowSource = null;
             nativeFocusEventTracer.Dispose();
+            statusTimer.Stop();
             searchDebounceTimer.Stop();
             operation.Stage("dispose-panels", $"panelCount={panelControlsById.Count}");
             foreach (var panelControl in panelControlsById.Values)
@@ -184,6 +187,7 @@ public partial class MainWindow : Window
         ApplicationDiagnosticLogger.Write(
             "main-window.state-changed",
             $"state={WindowState};active={IsActive};enabled={IsEnabled};visible={IsVisible}");
+        UpdateChromeMargin();
         if (WindowState != WindowState.Minimized)
         {
             lastNonMinimizedWindowState = WindowState;
@@ -345,6 +349,54 @@ public partial class MainWindow : Window
                         && lastNonMinimizedWindowState == WindowState.Maximized)
             }
         };
+    }
+
+    protected override void OnDpiChanged(System.Windows.DpiScale oldDpi, System.Windows.DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        UpdateChromeMargin();
+    }
+
+    private void UpdateChromeMargin()
+    {
+        if (WindowState != WindowState.Maximized)
+        {
+            WindowContent.Margin = default;
+            return;
+        }
+
+        // Windows expands the maximized frame beyond the monitor work area.
+        const int smCxSizeFrame = 32;
+        const int smCxPaddedBorder = 92;
+        var scale = System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var dpi = (uint)Math.Round(96 * scale);
+        var frame = GetSystemMetricsForDpi(smCxSizeFrame, dpi) + GetSystemMetricsForDpi(smCxPaddedBorder, dpi);
+        WindowContent.Margin = new Thickness(frame / scale);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
+    private void OnMinimizeClick(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+
+    private void OnMaximizeRestoreClick(object sender, RoutedEventArgs e)
+    {
+        if (WindowState == WindowState.Maximized)
+        {
+            SystemCommands.RestoreWindow(this);
+        }
+        else
+        {
+            SystemCommands.MaximizeWindow(this);
+        }
+    }
+
+    private void OnCloseClick(object sender, RoutedEventArgs e) => SystemCommands.CloseWindow(this);
+
+    private void OnLayoutButtonClick(object sender, RoutedEventArgs e)
+    {
+        LayoutButton.ContextMenu.PlacementTarget = LayoutButton;
+        LayoutButton.ContextMenu.IsOpen = true;
     }
 
     private void OnOnePanelClick(object sender, RoutedEventArgs e)
@@ -740,6 +792,16 @@ public partial class MainWindow : Window
 
     private void RenderLayout()
     {
+        LayoutIcon.SetResourceReference(System.Windows.Shapes.Path.DataProperty, layoutState.LayoutKind switch
+        {
+            DockLayoutKind.OneByTwo => "LayoutColumnTwoGeometry",
+            DockLayoutKind.TwoByOne => "LayoutRowTwoGeometry",
+            DockLayoutKind.ThreePanelPrimaryLeft => "LayoutColumnTwoSplitRightGeometry",
+            DockLayoutKind.TwoByTwo => "LayoutCellFourGeometry",
+            _ => "LayoutSingleGeometry"
+        });
+
+
         foreach (var panelControl in panelControlsById.Values)
         {
             panelControl.Dispose();
@@ -1504,7 +1566,16 @@ public partial class MainWindow : Window
 
     private void SetStatus(string message)
     {
+        statusTimer.Stop();
         StatusText.Text = message;
+        StatusText.Visibility = Visibility.Visible;
+        statusTimer.Start();
+    }
+
+    private void OnStatusTimeout(object? sender, EventArgs e)
+    {
+        statusTimer.Stop();
+        StatusText.Visibility = Visibility.Collapsed;
     }
 
     private async void OnQuickSearchGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)

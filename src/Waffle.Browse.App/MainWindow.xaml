@@ -16,149 +16,185 @@
         Foreground="{DynamicResource PrimaryTextBrush}"
         FontFamily="Segoe UI"
         FontSize="13">
-    <DockPanel LastChildFill="True">
-        <Border DockPanel.Dock="Top"
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="34" ResizeBorderThickness="6" GlassFrameThickness="0"
+                      CornerRadius="0" UseAeroCaptionButtons="False" />
+    </WindowChrome.WindowChrome>
+    <Window.Resources>
+        <Style x:Key="CaptionButton" TargetType="Button">
+            <Setter Property="Width" Value="46" />
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource ControlPressedBackgroundBrush}" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource ControlBorderBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="LayoutItem" TargetType="MenuItem">
+            <Setter Property="Foreground" Value="{DynamicResource ControlForegroundBrush}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="Row" Background="Transparent" CornerRadius="5" Padding="12,8">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Width="16" Height="16" Stretch="Uniform" Margin="0,0,12,0"
+                                      Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                                      Fill="{TemplateBinding Foreground}" />
+                                <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource ControlPressedBackgroundBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel x:Name="WindowContent">
+        <Border DockPanel.Dock="Top" Height="40"
                 Background="{DynamicResource ToolbarBackgroundBrush}"
-                BorderBrush="{DynamicResource DividerBrush}"
-                BorderThickness="0,0,0,1"
-                Padding="12,5">
+                BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
             <Grid>
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="240" />
                     <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="240" />
                 </Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" Margin="12,0" VerticalAlignment="Center">
+                    <Image Source="Assets/AppIcon.png" Width="20" Height="20" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"
+                               Margin="8,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" />
+                </StackPanel>
 
-                <Grid Grid.Column="0"
-                      Margin="0,0,14,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal"
-                                VerticalAlignment="Center">
-                        <TextBox x:Name="QuickSearchBox"
-                                 AutomationProperties.AutomationId="QuickSearchBox"
-                                 AutomationProperties.Name="파일 및 폴더 검색"
-                                 Tag="파일 및 폴더 검색"
-                                 Width="400"
-                                 Height="32"
-                                 Padding="10,0"
-                                 VerticalContentAlignment="Center"
-                                 GotKeyboardFocus="OnQuickSearchGotKeyboardFocus"
-                                 TextChanged="OnQuickSearchTextChanged"
-                                 KeyDown="OnQuickSearchKeyDown" />
-                        <Button Content="&#xE721;"
-                                Style="{StaticResource ToolbarIconButtonStyle}"
-                                FontFamily="Segoe MDL2 Assets"
-                                AutomationProperties.AutomationId="QuickSearchButton"
-                                AutomationProperties.Name="검색 실행"
-                                ToolTip="검색 실행"
-                                Click="OnQuickSearchClick" />
-                    </StackPanel>
-
-                    <TextBlock x:Name="StatusText"
-                               AutomationProperties.AutomationId="StatusText"
-                               Grid.Column="1"
-                               Margin="10,0,0,0"
-                               VerticalAlignment="Center"
-                               Foreground="{DynamicResource SubtleTextBrush}"
-                               TextTrimming="CharacterEllipsis" />
+                <Grid Grid.Column="1" MaxWidth="520" Height="30" Margin="12,0"
+                      WindowChrome.IsHitTestVisibleInChrome="True">
+                    <TextBox x:Name="QuickSearchBox"
+                             AutomationProperties.AutomationId="QuickSearchBox"
+                             AutomationProperties.Name="파일 및 폴더 검색"
+                             Tag="파일 및 폴더 검색"
+                             Padding="10,0,36,0"
+                             VerticalContentAlignment="Center"
+                             GotKeyboardFocus="OnQuickSearchGotKeyboardFocus"
+                             TextChanged="OnQuickSearchTextChanged"
+                             KeyDown="OnQuickSearchKeyDown" />
+                    <Button Content="&#xE721;" Style="{StaticResource NavButtonStyle}"
+                            HorizontalAlignment="Right" Height="26" MinHeight="26"
+                            AutomationProperties.AutomationId="QuickSearchButton"
+                            AutomationProperties.Name="검색 실행"
+                            ToolTip="검색 실행" Click="OnQuickSearchClick" />
                 </Grid>
 
-                <StackPanel Grid.Column="1"
-                            Orientation="Horizontal"
-                            VerticalAlignment="Center">
-                    <ToggleButton x:Name="DarkModeToggle"
+                <StackPanel Grid.Column="2" HorizontalAlignment="Right" Orientation="Horizontal"
+                            WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button x:Name="LayoutButton" Style="{StaticResource SegmentButtonStyle}" Width="48"
+                            AutomationProperties.AutomationId="LayoutButton" AutomationProperties.Name="패널 레이아웃"
+                            ToolTip="패널 레이아웃" Click="OnLayoutButtonClick">
+                        <Button.ContextMenu>
+                            <ContextMenu Placement="Bottom" MinWidth="132" ItemContainerStyle="{StaticResource LayoutItem}">
+                                <ContextMenu.Template>
+                                    <ControlTemplate TargetType="ContextMenu">
+                                        <Border Background="{DynamicResource ControlBackgroundBrush}"
+                                                BorderBrush="{DynamicResource ControlBorderBrush}"
+                                                BorderThickness="1" Padding="4" CornerRadius="7">
+                                            <ItemsPresenter />
+                                        </Border>
+                                    </ControlTemplate>
+                                </ContextMenu.Template>
+                                <MenuItem Header="1패널" Tag="{StaticResource LayoutSingleGeometry}"
+                                          AutomationProperties.AutomationId="OnePanelButton" Click="OnOnePanelClick" />
+                                <MenuItem Header="2열" Tag="{StaticResource LayoutColumnTwoGeometry}"
+                                          AutomationProperties.AutomationId="TwoColumnButton" Click="OnTwoColumnClick" />
+                                <MenuItem Header="2행" Tag="{StaticResource LayoutRowTwoGeometry}"
+                                          AutomationProperties.AutomationId="TwoRowButton" Click="OnTwoRowClick" />
+                                <MenuItem Header="3패널" Tag="{StaticResource LayoutColumnTwoSplitRightGeometry}"
+                                          AutomationProperties.AutomationId="ThreePanelButton" Click="OnThreePanelClick" />
+                                <MenuItem Header="4패널" Tag="{StaticResource LayoutCellFourGeometry}"
+                                          AutomationProperties.AutomationId="FourPanelButton" Click="OnFourPanelClick" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                        <StackPanel Orientation="Horizontal">
+                            <Path x:Name="LayoutIcon" Width="16" Height="16" Stretch="Uniform"
+                                  Fill="{DynamicResource ControlForegroundBrush}" />
+                            <TextBlock Text="&#xE70D;" FontSize="10" Margin="5,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <ToggleButton x:Name="DarkModeToggle" MinWidth="32" Height="30" Padding="0"
+                                  Margin="2,0,8,0" Background="Transparent" BorderBrush="Transparent"
+                                  FontFamily="Segoe MDL2 Assets" FontSize="15"
                                   AutomationProperties.AutomationId="DarkModeToggle"
-                                  AutomationProperties.Name="다크 모드"
-                                  ToolTip="다크 모드 전환"
-                                  Checked="OnThemeToggleChanged"
-                                  Unchecked="OnThemeToggleChanged">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Margin="0,0,7,0"
-                                       VerticalAlignment="Center"
-                                       FontFamily="Segoe MDL2 Assets"
-                                       FontSize="14"
-                                       Text="&#xE706;" />
-                            <TextBlock VerticalAlignment="Center" Text="Dark" />
-                        </StackPanel>
+                                  AutomationProperties.Name="다크 모드" ToolTip="다크 모드 전환"
+                                  Checked="OnThemeToggleChanged" Unchecked="OnThemeToggleChanged">
+                        <ToggleButton.Style>
+                            <Style TargetType="ToggleButton" BasedOn="{StaticResource {x:Type ToggleButton}}">
+                                <Setter Property="Content" Value="&#xE708;" />
+                                <Style.Triggers>
+                                    <Trigger Property="IsChecked" Value="True">
+                                        <Setter Property="Content" Value="&#xE706;" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ToggleButton.Style>
                     </ToggleButton>
-                    <Border Background="{DynamicResource ControlBackgroundBrush}"
-                            BorderBrush="{DynamicResource ControlBorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="7"
-                            Padding="1">
-                        <StackPanel Orientation="Horizontal">
-                            <Button Style="{StaticResource SegmentButtonStyle}"
-                                    AutomationProperties.AutomationId="OnePanelButton"
-                                    AutomationProperties.Name="단일 패널"
-                                    ToolTip="단일 패널"
-                                    Click="OnOnePanelClick">
-                                <Viewbox Width="18" Height="18">
-                                    <Path Width="20"
-                                          Height="20"
-                                          Data="{StaticResource LayoutSingleGeometry}"
-                                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                          Stretch="Uniform" />
-                                </Viewbox>
-                            </Button>
-                            <Button Style="{StaticResource SegmentButtonStyle}"
-                                    AutomationProperties.AutomationId="TwoColumnButton"
-                                    AutomationProperties.Name="두 열"
-                                    ToolTip="두 열"
-                                    Click="OnTwoColumnClick">
-                                <Viewbox Width="18" Height="18">
-                                    <Path Width="20"
-                                          Height="20"
-                                          Data="{StaticResource LayoutColumnTwoGeometry}"
-                                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                          Stretch="Uniform" />
-                                </Viewbox>
-                            </Button>
-                            <Button Style="{StaticResource SegmentButtonStyle}"
-                                    AutomationProperties.AutomationId="TwoRowButton"
-                                    AutomationProperties.Name="두 행"
-                                    ToolTip="두 행"
-                                    Click="OnTwoRowClick">
-                                <Viewbox Width="18" Height="18">
-                                    <Path Width="20"
-                                          Height="20"
-                                          Data="{StaticResource LayoutRowTwoGeometry}"
-                                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                          Stretch="Uniform" />
-                                </Viewbox>
-                            </Button>
-                            <Button Style="{StaticResource SegmentButtonStyle}"
-                                    AutomationProperties.AutomationId="ThreePanelButton"
-                                    AutomationProperties.Name="세 패널"
-                                    ToolTip="세 패널"
-                                    Click="OnThreePanelClick">
-                                <Viewbox Width="18" Height="18">
-                                    <Path Width="20"
-                                          Height="20"
-                                          Data="{StaticResource LayoutColumnTwoSplitRightGeometry}"
-                                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                          Stretch="Uniform" />
-                                </Viewbox>
-                            </Button>
-                            <Button Style="{StaticResource SegmentButtonStyle}"
-                                    AutomationProperties.AutomationId="FourPanelButton"
-                                    AutomationProperties.Name="네 패널"
-                                    ToolTip="네 패널 그리드"
-                                    Click="OnFourPanelClick">
-                                <Viewbox Width="18" Height="18">
-                                    <Path Width="20"
-                                          Height="20"
-                                          Data="{StaticResource LayoutCellFourGeometry}"
-                                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type Button}}}"
-                                          Stretch="Uniform" />
-                                </Viewbox>
-                            </Button>
-                        </StackPanel>
-                    </Border>
+                    <Button Style="{StaticResource CaptionButton}" Content="&#xE921;"
+                            AutomationProperties.Name="최소화" ToolTip="최소화" Click="OnMinimizeClick" />
+                    <Button Click="OnMaximizeRestoreClick" AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+                                <Setter Property="Content" Value="&#xE922;" />
+                                <Setter Property="ToolTip" Value="최대화" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
+                                        <Setter Property="Content" Value="&#xE923;" />
+                                        <Setter Property="ToolTip" Value="이전 크기로 복원" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="&#xE8BB;" AutomationProperties.Name="닫기" ToolTip="닫기" Click="OnCloseClick">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+                                <Style.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter Property="Background" Value="#C42B1C" />
+                                        <Setter Property="Foreground" Value="White" />
+                                    </Trigger>
+                                    <Trigger Property="IsPressed" Value="True">
+                                        <Setter Property="Background" Value="#A52316" />
+                                        <Setter Property="Foreground" Value="White" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
                 </StackPanel>
             </Grid>
         </Border>
+
+        <TextBlock x:Name="StatusText" AutomationProperties.AutomationId="StatusText"
+                   DockPanel.Dock="Bottom" Visibility="Collapsed" Padding="10,3"
+                   Background="{DynamicResource ToolbarBackgroundBrush}"
+                   Foreground="{DynamicResource SubtleTextBrush}" TextTrimming="CharacterEllipsis"
+                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
 
         <Border x:Name="IndexStatusBar"
                 AutomationProperties.AutomationId="IndexStatusBar"

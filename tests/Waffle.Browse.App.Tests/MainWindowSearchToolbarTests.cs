@@ -27,7 +27,7 @@ internal static class MainWindowSearchToolbarTests
         }
 
         var searchBox = xaml[searchBoxStart..searchBoxEnd];
-        if (!searchBox.Contains("Padding=\"10,0\"", StringComparison.Ordinal)
+        if (!searchBox.Contains("Padding=\"10,0,36,0\"", StringComparison.Ordinal)
             || !searchBox.Contains("VerticalContentAlignment=\"Center\"", StringComparison.Ordinal))
         {
             throw new InvalidOperationException("The quick search box should preserve its full vertical text area and center the text.");
@@ -41,14 +41,14 @@ internal static class MainWindowSearchToolbarTests
         var requiredFragments = new[]
         {
             "Tag=\"파일 및 폴더 검색\"",
-            "Style=\"{StaticResource ToolbarIconButtonStyle}\"",
+            "Style=\"{StaticResource NavButtonStyle}\"",
             "Style=\"{StaticResource SegmentButtonStyle}\"",
             "Margin=\"4,2,4,4\"",
-            "Data=\"{StaticResource LayoutSingleGeometry}\"",
-            "Data=\"{StaticResource LayoutColumnTwoGeometry}\"",
-            "Data=\"{StaticResource LayoutRowTwoGeometry}\"",
-            "Data=\"{StaticResource LayoutColumnTwoSplitRightGeometry}\"",
-            "Data=\"{StaticResource LayoutCellFourGeometry}\""
+            "Tag=\"{StaticResource LayoutSingleGeometry}\"",
+            "Tag=\"{StaticResource LayoutColumnTwoGeometry}\"",
+            "Tag=\"{StaticResource LayoutRowTwoGeometry}\"",
+            "Tag=\"{StaticResource LayoutColumnTwoSplitRightGeometry}\"",
+            "Tag=\"{StaticResource LayoutCellFourGeometry}\""
         };
 
         if (requiredFragments.Any(fragment => !xaml.Contains(fragment, StringComparison.Ordinal)))
@@ -56,10 +56,11 @@ internal static class MainWindowSearchToolbarTests
             throw new InvalidOperationException("Main window should use the Waffle toolbar and soft-grid workspace hierarchy.");
         }
 
-        if (xaml.Contains("<TextBlock Text=\"Waffle Browse\"", StringComparison.Ordinal)
-            || xaml.Contains("Source=\"Assets/AppIcon.png\"", StringComparison.Ordinal))
+        if (!xaml.Contains("<WindowChrome.WindowChrome>", StringComparison.Ordinal)
+            || !xaml.Contains("Text=\"{Binding Title,", StringComparison.Ordinal)
+            || !xaml.Contains("Source=\"Assets/AppIcon.png\"", StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("The native title bar should own product identity without duplicating it in the search toolbar.");
+            throw new InvalidOperationException("The custom caption should display the window title and app icon.");
         }
 
         var design = File.ReadAllText(FindRepositoryFile("DESIGN.md"));
