@@ -615,8 +615,7 @@ public partial class MainWindow : Window
 
         NavigatePanel(
             panelId.Value,
-            FolderNavigationShortcutMapper.ToAction(shortcut),
-            "Navigation updated.");
+            FolderNavigationShortcutMapper.ToAction(shortcut));
         handled = true;
     }
 
@@ -1221,10 +1220,10 @@ public partial class MainWindow : Window
 
     private void OnPanelNavigationRequested(object? sender, PanelNavigationRequestedEventArgs e)
     {
-        NavigatePanel(e.PanelId, ToFolderNavigationAction(e.Navigation), "Navigation updated.");
+        NavigatePanel(e.PanelId, ToFolderNavigationAction(e.Navigation));
     }
 
-    private void NavigatePanel(Guid panelId, FolderNavigationAction action, string status)
+    private void NavigatePanel(Guid panelId, FolderNavigationAction action)
     {
         var next = action switch
         {
@@ -1234,7 +1233,7 @@ public partial class MainWindow : Window
             _ => layoutState
         };
 
-        ApplyLayout(next, status);
+        ApplyState(next, null);
     }
 
     private void OnPanelPathSubmitted(object? sender, PanelPathSubmittedEventArgs e)
@@ -1245,7 +1244,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        ApplyLayout(layoutService.NavigateTo(layoutState, e.PanelId, e.Path), "경로를 변경했습니다.");
+        ApplyState(layoutService.NavigateTo(layoutState, e.PanelId, e.Path), null);
     }
 
     private void OnPanelShellPathChanged(object? sender, PanelPathSubmittedEventArgs e)
@@ -1256,7 +1255,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        ApplyState(layoutService.NavigateTo(layoutState, e.PanelId, e.Path), "Shell path updated.");
+        ApplyState(layoutService.NavigateTo(layoutState, e.PanelId, e.Path), null);
     }
 
     private void OnPanelShellPathNavigationFailed(object? sender, PanelPathSubmittedEventArgs e)
@@ -1349,7 +1348,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            ApplyLayout(layoutService.NavigateTo(layoutState, control.Panel.Id, item.ParentPath), "결과 위치를 열었습니다.");
+            ApplyState(layoutService.NavigateTo(layoutState, control.Panel.Id, item.ParentPath), null);
             return;
         }
 
@@ -1361,7 +1360,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            ApplyLayout(layoutService.NavigateTo(layoutState, control.Panel.Id, item.FullPath), "폴더를 열었습니다.");
+            ApplyState(layoutService.NavigateTo(layoutState, control.Panel.Id, item.FullPath), null);
             return;
         }
 
