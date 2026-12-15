@@ -17,7 +17,7 @@
         FontFamily="Segoe UI"
         FontSize="13">
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="34" ResizeBorderThickness="6" GlassFrameThickness="0"
+        <WindowChrome CaptionHeight="28" ResizeBorderThickness="6" GlassFrameThickness="0"
                       CornerRadius="0" UseAeroCaptionButtons="False" />
     </WindowChrome.WindowChrome>
     <Window.Resources>
@@ -70,7 +70,7 @@
     </Window.Resources>
 
     <DockPanel x:Name="WindowContent">
-        <Border DockPanel.Dock="Top" Height="40"
+        <Border DockPanel.Dock="Top" Height="34"
                 Background="{DynamicResource ToolbarBackgroundBrush}"
                 BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1">
             <Grid>
@@ -80,12 +80,12 @@
                     <ColumnDefinition Width="240" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" Margin="12,0" VerticalAlignment="Center">
-                    <Image Source="Assets/AppIcon.png" Width="20" Height="20" RenderOptions.BitmapScalingMode="HighQuality" />
+                    <Image Source="Assets/AppIcon.png" Width="18" Height="18" RenderOptions.BitmapScalingMode="HighQuality" />
                     <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"
                                Margin="8,0,0,0" VerticalAlignment="Center" FontWeight="SemiBold" />
                 </StackPanel>
 
-                <Grid Grid.Column="1" MaxWidth="520" Height="30" Margin="12,0"
+                <Grid Grid.Column="1" MaxWidth="520" Height="26" Margin="12,0"
                       WindowChrome.IsHitTestVisibleInChrome="True">
                     <TextBox x:Name="QuickSearchBox"
                              AutomationProperties.AutomationId="QuickSearchBox"
@@ -97,7 +97,7 @@
                              TextChanged="OnQuickSearchTextChanged"
                              KeyDown="OnQuickSearchKeyDown" />
                     <Button Content="&#xE721;" Style="{StaticResource NavButtonStyle}"
-                            HorizontalAlignment="Right" Height="26" MinHeight="26"
+                            HorizontalAlignment="Right" Width="26" MinWidth="26" Height="22" MinHeight="22" FontSize="13"
                             AutomationProperties.AutomationId="QuickSearchButton"
                             AutomationProperties.Name="검색 실행"
                             ToolTip="검색 실행" Click="OnQuickSearchClick" />
@@ -137,9 +137,9 @@
                             <TextBlock Text="&#xE70D;" FontSize="10" Margin="5,0,0,0" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <ToggleButton x:Name="DarkModeToggle" MinWidth="32" Height="30" Padding="0"
+                    <ToggleButton x:Name="DarkModeToggle" MinWidth="32" Height="26" Padding="0"
                                   Margin="2,0,8,0" Background="Transparent" BorderBrush="Transparent"
-                                  FontFamily="Segoe MDL2 Assets" FontSize="15"
+                                  FontFamily="Segoe MDL2 Assets" FontSize="14"
                                   AutomationProperties.AutomationId="DarkModeToggle"
                                   AutomationProperties.Name="다크 모드" ToolTip="다크 모드 전환"
                                   Checked="OnThemeToggleChanged" Unchecked="OnThemeToggleChanged">

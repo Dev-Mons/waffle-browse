@@ -20,7 +20,7 @@
             </Grid.RowDefinitions>
 
             <Border Grid.Row="0"
-                    MinHeight="36"
+                    MinHeight="30"
                     Padding="4,3"
                     Background="{DynamicResource PanelHeaderBackgroundBrush}"
                     BorderBrush="{DynamicResource DividerBrush}"
@@ -29,6 +29,11 @@
                     <Button x:Name="AddTabButton"
                             DockPanel.Dock="Right"
                             Style="{StaticResource NavButtonStyle}"
+                            Width="24"
+                            Height="24"
+                            MinWidth="24"
+                            MinHeight="24"
+                            FontSize="12"
                             AutomationProperties.AutomationId="AddTabButton"
                             AutomationProperties.Name="새 탭"
                             Content="&#xE710;"
@@ -94,7 +99,7 @@
                             <DataTemplate>
                                 <DockPanel MinWidth="96"
                                            MaxWidth="210"
-                                           Height="28"
+                                           Height="24"
                                            LastChildFill="True">
                                     <DockPanel.ContextMenu>
                                         <ContextMenu>
@@ -129,7 +134,7 @@
                         <Border x:Name="TabInsertionIndicator"
                                 Panel.ZIndex="1"
                                 Width="2"
-                                Margin="0,4"
+                                Margin="0,3"
                                 HorizontalAlignment="Left"
                                 Background="{DynamicResource DockPreviewBorderBrush}"
                                 IsHitTestVisible="False"
@@ -143,7 +148,7 @@
             </Border>
 
             <Border Grid.Row="1"
-                    Padding="4"
+                    Padding="4,3"
                     Background="{DynamicResource PanelBackgroundBrush}"
                     BorderBrush="{DynamicResource DividerBrush}"
                     BorderThickness="0,0,0,1">
@@ -172,7 +177,7 @@
                     <TextBox x:Name="AddressBox"
                              AutomationProperties.AutomationId="AddressBox"
                              AutomationProperties.Name="현재 경로"
-                             Height="32"
+                             Height="27"
                              Margin="5,0,0,0"
                              Padding="9,2"
                              VerticalContentAlignment="Center"

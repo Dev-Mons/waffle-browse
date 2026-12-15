@@ -14,7 +14,7 @@ internal static class ExplorerPanelControlVisualTests
             "Margin=\"2\"",
             "CornerRadius=\"0\"",
             "BorderThickness=\"2\"",
-            "Height=\"32\"",
+            "Height=\"27\"",
             "Padding=\"9,2\"",
             "ScrollViewer.VerticalScrollBarVisibility=\"Disabled\"",
             "x:Name=\"AddTabButton\"",
