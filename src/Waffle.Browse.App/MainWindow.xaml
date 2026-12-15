@@ -93,7 +93,6 @@
                              Tag="파일 및 폴더 검색"
                              Padding="10,0,36,0"
                              VerticalContentAlignment="Center"
-                             GotKeyboardFocus="OnQuickSearchGotKeyboardFocus"
                              TextChanged="OnQuickSearchTextChanged"
                              KeyDown="OnQuickSearchKeyDown" />
                     <Button Content="&#xE721;" Style="{StaticResource NavButtonStyle}"
@@ -252,7 +251,7 @@
                            Foreground="{DynamicResource SubtleTextBrush}"
                            FontSize="11"
                            TextTrimming="CharacterEllipsis"
-                           Text="검색창을 선택하면 현재 탭 폴더를 색인합니다." />
+                           Text="검색어를 입력하면 현재 탭 폴더를 색인합니다." />
             </Grid>
         </Border>
 

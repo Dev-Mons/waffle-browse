@@ -1496,9 +1496,12 @@ public partial class MainWindow : Window
         }
 
         UpdateSearchBoxFromActiveTab();
-        if (shouldStopFolderIndexing)
+        if (!HasVisibleSearch(nextState))
         {
-            StopActiveFolderIndexing();
+            if (shouldStopFolderIndexing || activeFolderIndexCancellation is not null)
+            {
+                StopActiveFolderIndexing();
+            }
         }
         else if (ResolveVisibleSearchRoot(nextState) is { } searchRoot)
         {
@@ -1578,18 +1581,6 @@ public partial class MainWindow : Window
         StatusText.Visibility = Visibility.Collapsed;
     }
 
-    private async void OnQuickSearchGotKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
-    {
-        var root = ResolveCurrentPanelSearchRoots().FirstOrDefault();
-        if (root is null)
-        {
-            SetStatus("색인할 수 있는 폴더가 현재 탭에 열려 있지 않습니다.");
-            return;
-        }
-
-        await EnsureFolderIndexedAsync(root);
-    }
-
     private async Task EnsureFolderIndexedAsync(string root)
     {
         if (waffleFileSearchProvider.IndexRoots.Count == 1
@@ -1633,12 +1624,15 @@ public partial class MainWindow : Window
     }
 
     private static bool HasVisibleSearch(DockLayoutState state) =>
-        state.VisiblePanels.Any(panel => panel.ActiveTab?.LocationKind == TabLocationKind.Search);
+        state.VisiblePanels.Any(panel =>
+            panel.ActiveTab is { LocationKind: TabLocationKind.Search } tab
+            && !string.IsNullOrWhiteSpace(tab.SearchQuery));
 
     private static string? ResolveVisibleSearchRoot(DockLayoutState state) =>
         state.VisiblePanels
             .Select(panel => panel.ActiveTab)
-            .Where(tab => tab?.LocationKind == TabLocationKind.Search)
+            .Where(tab => tab is { LocationKind: TabLocationKind.Search }
+                          && !string.IsNullOrWhiteSpace(tab.SearchQuery))
             .Select(tab => tab!.SearchRoots.FirstOrDefault() ?? tab.SearchOriginPath)
             .FirstOrDefault(path => !string.IsNullOrWhiteSpace(path) && Directory.Exists(path));
 
@@ -1720,7 +1714,7 @@ public partial class MainWindow : Window
                 ? $"완료 {completedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}"
                 : string.Empty;
             var roots = waffleFileSearchProvider.IndexRoots.Count == 0
-                ? "검색창을 선택하면 현재 탭 폴더를 색인합니다."
+                ? "검색어를 입력하면 현재 탭 폴더를 색인합니다."
                 : $"색인 대상: {string.Join(" · ", waffleFileSearchProvider.IndexRoots)}";
             IndexDetailText.Text = string.IsNullOrWhiteSpace(state.ErrorMessage)
                 ? roots

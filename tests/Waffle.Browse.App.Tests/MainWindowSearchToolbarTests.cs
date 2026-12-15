@@ -104,16 +104,19 @@ internal static class MainWindowSearchToolbarTests
         }
     }
 
-    public static void SearchFocusStartsCurrentFolderIndexing()
+    public static void SearchQueryStartsCurrentFolderIndexing()
     {
         var xaml = File.ReadAllText(FindRepositoryFile(@"src\Waffle.Browse.App\MainWindow.xaml"));
         var code = File.ReadAllText(FindRepositoryFile(@"src\Waffle.Browse.App\MainWindow.xaml.cs"));
 
-        if (!xaml.Contains("GotKeyboardFocus=\"OnQuickSearchGotKeyboardFocus\"", StringComparison.Ordinal)
+        if (xaml.Contains("GotKeyboardFocus=\"OnQuickSearchGotKeyboardFocus\"", StringComparison.Ordinal)
+            || code.Contains("OnQuickSearchGotKeyboardFocus", StringComparison.Ordinal)
+            || !code.Contains("ResolveVisibleSearchRoot(nextState)", StringComparison.Ordinal)
+            || !code.Contains("!string.IsNullOrWhiteSpace(tab.SearchQuery)", StringComparison.Ordinal)
             || !code.Contains("IndexFolderAsync(root", StringComparison.Ordinal)
             || code.Contains("_ = InitializeFileIndexAsync()", StringComparison.Ordinal))
         {
-            throw new InvalidOperationException("Indexing should start on search focus for the current folder, not during window startup.");
+            throw new InvalidOperationException("Indexing should start only when a non-empty search query is active, not on search focus or window startup.");
         }
     }
 

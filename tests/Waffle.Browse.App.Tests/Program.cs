@@ -34,7 +34,7 @@ var tests = new (string Name, Action Run)[]
     ("Main window uses Waffle toolbar hierarchy", MainWindowSearchToolbarTests.MainWindowUsesWaffleToolbarHierarchy),
     ("Main window exposes file index progress", MainWindowSearchToolbarTests.MainWindowExposesFileIndexProgress),
     ("File index status bar only shows while busy", MainWindowSearchToolbarTests.FileIndexStatusBarOnlyShowsWhileBusy),
-    ("Search focus starts current folder indexing", MainWindowSearchToolbarTests.SearchFocusStartsCurrentFolderIndexing),
+    ("Search query starts current folder indexing", MainWindowSearchToolbarTests.SearchQueryStartsCurrentFolderIndexing),
     ("IME state changes reset native type-to-select", MainWindowSearchToolbarTests.ImeStateChangesResetNativeTypeToSelect),
     ("Late search response cannot replace latest search", LatestSearchRequestCoordinatorTests.LateResponseCannotReplaceLatestSearch),
     ("Shell native theme applies dark theme to root and descendants", ShellNativeThemeApplierTests.ApplyDarkThemeThemesRootAndDescendants),
