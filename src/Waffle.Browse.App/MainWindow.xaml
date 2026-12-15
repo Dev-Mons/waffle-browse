@@ -189,7 +189,7 @@
             </Grid>
         </Border>
 
-        <TextBlock x:Name="StatusText" AutomationProperties.AutomationId="StatusText"
+        <TextBlock x:Name="IndexNoticeText" AutomationProperties.AutomationId="IndexNoticeText"
                    DockPanel.Dock="Bottom" Visibility="Collapsed" Padding="10,3"
                    Background="{DynamicResource ToolbarBackgroundBrush}"
                    Foreground="{DynamicResource SubtleTextBrush}" TextTrimming="CharacterEllipsis"

@@ -59,7 +59,7 @@ public partial class MainWindow : Window
     private CancellationTokenSource? activeFolderIndexCancellation;
     private DispatcherOperation? pendingFileIndexStatusUpdate;
     private readonly DispatcherTimer searchDebounceTimer;
-    private readonly DispatcherTimer statusTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    private readonly DispatcherTimer indexNoticeTimer = new() { Interval = TimeSpan.FromSeconds(4) };
     private readonly WindowNativeThemeApplier windowNativeThemeApplier = new();
     private readonly NativeFocusEventTracer nativeFocusEventTracer = new();
     private readonly NativeShellSelectionGestureTracker nativeShellSelectionGestureTracker = new();
@@ -96,7 +96,7 @@ public partial class MainWindow : Window
             buildOnInitialize: false);
 
         InitializeComponent();
-        statusTimer.Tick += OnStatusTimeout;
+        indexNoticeTimer.Tick += OnIndexNoticeTimeout;
         Title = AppVersion.WindowTitle(Title);
         ApplySettingsToUi();
         RestoreWindowPlacement();
@@ -131,7 +131,6 @@ public partial class MainWindow : Window
         RenderLayout();
         operation.Stage("update-ui");
         UpdateSearchBoxFromActiveTab();
-        SetStatus("레이아웃을 복원했습니다.");
         UpdateFileIndexStatus();
         operation.Complete($"panelCount={panelControlsById.Count}");
     }
@@ -151,7 +150,7 @@ public partial class MainWindow : Window
             windowSource?.RemoveHook(OnWindowMessage);
             windowSource = null;
             nativeFocusEventTracer.Dispose();
-            statusTimer.Stop();
+            indexNoticeTimer.Stop();
             searchDebounceTimer.Stop();
             operation.Stage("dispose-panels", $"panelCount={panelControlsById.Count}");
             foreach (var panelControl in panelControlsById.Values)
@@ -401,27 +400,27 @@ public partial class MainWindow : Window
 
     private void OnOnePanelClick(object sender, RoutedEventArgs e)
     {
-        ApplyLayout(layoutService.SetVisiblePanelCount(layoutState, 1), "단일 패널 레이아웃입니다.");
+        ApplyState(layoutService.SetVisiblePanelCount(layoutState, 1));
     }
 
     private void OnTwoColumnClick(object sender, RoutedEventArgs e)
     {
-        ApplyLayout(layoutService.SetLayout(layoutState, DockLayoutKind.OneByTwo), "두 열 레이아웃입니다.");
+        ApplyState(layoutService.SetLayout(layoutState, DockLayoutKind.OneByTwo));
     }
 
     private void OnTwoRowClick(object sender, RoutedEventArgs e)
     {
-        ApplyLayout(layoutService.SetLayout(layoutState, DockLayoutKind.TwoByOne), "두 행 레이아웃입니다.");
+        ApplyState(layoutService.SetLayout(layoutState, DockLayoutKind.TwoByOne));
     }
 
     private void OnThreePanelClick(object sender, RoutedEventArgs e)
     {
-        ApplyLayout(layoutService.SetVisiblePanelCount(layoutState, 3), "세 패널 레이아웃입니다.");
+        ApplyState(layoutService.SetVisiblePanelCount(layoutState, 3));
     }
 
     private void OnFourPanelClick(object sender, RoutedEventArgs e)
     {
-        ApplyLayout(layoutService.SetVisiblePanelCount(layoutState, 4), "네 패널 레이아웃입니다.");
+        ApplyState(layoutService.SetVisiblePanelCount(layoutState, 4));
     }
 
     private void OnThemeToggleChanged(object sender, RoutedEventArgs e)
@@ -435,7 +434,6 @@ public partial class MainWindow : Window
         settings = settings with { Theme = theme };
         ApplyTheme(theme);
         SaveSettings();
-        SetStatus(theme == UiTheme.Dark ? "다크 모드를 사용합니다." : "라이트 모드를 사용합니다.");
     }
 
     private void OnQuickSearchClick(object sender, RoutedEventArgs e)
@@ -492,33 +490,26 @@ public partial class MainWindow : Window
         var panelId = ActiveOrFirstVisiblePanelId();
         if (panelId is null)
         {
-            SetStatus("검색할 수 있는 패널이 없습니다.");
             return;
         }
 
         var roots = ResolveCurrentPanelSearchRoots();
         if (roots.Count == 0)
         {
-            SetStatus("검색할 수 있는 폴더가 열려 있지 않습니다.");
             return;
         }
 
         try
         {
-            ApplyLayout(
+            ApplyState(
                 layoutService.NavigateToSearch(
                     layoutState,
                     panelId.Value,
-                    new SearchQuery(text, SearchScope.CurrentFolder, 1000, roots[0])),
-                "Search opened in current tab.");
+                    new SearchQuery(text, SearchScope.CurrentFolder, 1000, roots[0])));
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            SetStatus(ex.Message);
-        }
-        catch (InvalidOperationException ex)
-        {
-            SetStatus(ex.Message);
+            ApplicationDiagnosticLogger.WriteException("search.open-failed", ex);
         }
     }
 
@@ -535,7 +526,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        ApplyLayout(nextState, "검색을 지웠습니다.");
+        ApplyState(nextState);
     }
 
     private List<string> ResolveCurrentPanelSearchRoots()
@@ -856,7 +847,6 @@ public partial class MainWindow : Window
         control.NavigationRequested += OnPanelNavigationRequested;
         control.PathSubmitted += OnPanelPathSubmitted;
         control.ShellPathChanged += OnPanelShellPathChanged;
-        control.ShellPathNavigationFailed += OnPanelShellPathNavigationFailed;
         control.TabAddRequested += OnTabAddRequested;
         control.TabCloseRequested += OnTabCloseRequested;
         control.TabOpenRequested += OnTabOpenRequested;
@@ -865,7 +855,6 @@ public partial class MainWindow : Window
         control.TabMoveRequested += OnTabMoveRequested;
         control.TabDragCompleted += OnTabDragCompleted;
         control.SearchResultActionRequested += OnSearchResultActionRequested;
-        control.SearchStatusChanged += OnSearchStatusChanged;
         control.ApplyTheme(settings.Theme);
         return control;
     }
@@ -1233,18 +1222,17 @@ public partial class MainWindow : Window
             _ => layoutState
         };
 
-        ApplyState(next, null);
+        ApplyState(next);
     }
 
     private void OnPanelPathSubmitted(object? sender, PanelPathSubmittedEventArgs e)
     {
         if (string.IsNullOrWhiteSpace(e.Path))
         {
-            SetStatus("경로가 비어 있습니다.");
             return;
         }
 
-        ApplyState(layoutService.NavigateTo(layoutState, e.PanelId, e.Path), null);
+        ApplyState(layoutService.NavigateTo(layoutState, e.PanelId, e.Path));
     }
 
     private void OnPanelShellPathChanged(object? sender, PanelPathSubmittedEventArgs e)
@@ -1255,24 +1243,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        ApplyState(layoutService.NavigateTo(layoutState, e.PanelId, e.Path), null);
-    }
-
-    private void OnPanelShellPathNavigationFailed(object? sender, PanelPathSubmittedEventArgs e)
-    {
-        var tab = layoutState.FindPanel(e.PanelId).ActiveTab;
-        if (tab is null)
-        {
-            SetStatus("폴더로 이동하지 못했습니다.");
-            return;
-        }
-
-        if (!string.Equals(tab.CurrentPath, e.Path, StringComparison.OrdinalIgnoreCase))
-        {
-            return;
-        }
-
-        SetStatus("폴더로 이동하지 못했습니다.");
+        ApplyState(layoutService.NavigateTo(layoutState, e.PanelId, e.Path));
     }
 
     private void OnTabAddRequested(object? sender, PanelTabRequestedEventArgs e)
@@ -1281,12 +1252,12 @@ public partial class MainWindow : Window
         var path = panel.ActiveTab is { LocationKind: TabLocationKind.Search } searchTab
             ? searchTab.SearchOriginPath ?? fallbackPath
             : panel.ActiveTab?.CurrentPath ?? fallbackPath;
-        ApplyLayout(layoutService.AddTab(layoutState, e.PanelId, path), "새 탭을 추가했습니다.");
+        ApplyState(layoutService.AddTab(layoutState, e.PanelId, path));
     }
 
     private void OnTabCloseRequested(object? sender, PanelTabRequestedEventArgs e)
     {
-        ApplyLayout(layoutService.CloseTab(layoutState, e.PanelId, e.TabId), "탭을 닫았습니다.");
+        ApplyState(layoutService.CloseTab(layoutState, e.PanelId, e.TabId));
     }
 
     private void OnTabOpenRequested(object? sender, PanelTabRequestedEventArgs e)
@@ -1295,7 +1266,6 @@ public partial class MainWindow : Window
         var tab = panel.Tabs.FirstOrDefault(item => item.Id == e.TabId);
         if (tab is null || string.IsNullOrWhiteSpace(tab.CurrentPath))
         {
-            SetStatus("탭 경로가 비어 있습니다.");
             return;
         }
 
@@ -1304,18 +1274,16 @@ public partial class MainWindow : Window
             : tab.CurrentPath;
         if (string.IsNullOrWhiteSpace(openPath))
         {
-            SetStatus("탭 경로가 비어 있습니다.");
             return;
         }
 
         try
         {
             OpenFolderInExplorer(openPath);
-            SetStatus("탭 폴더를 열었습니다.");
         }
         catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
         {
-            SetStatus($"폴더를 열 수 없습니다: {ex.Message}");
+            ApplicationDiagnosticLogger.WriteException("tab.open-folder-failed", ex);
         }
     }
 
@@ -1329,7 +1297,7 @@ public partial class MainWindow : Window
             ActivePanelId = e.PanelId,
             Panels = layoutState.Panels.Select(item => item.Id == e.PanelId ? updatedPanel : item).ToList()
         };
-        ApplyState(nextState, null);
+        ApplyState(nextState);
     }
 
     private void OnSearchResultActionRequested(object? sender, SearchResultActionRequestedEventArgs e)
@@ -1344,11 +1312,10 @@ public partial class MainWindow : Window
         {
             if (!Directory.Exists(item.ParentPath))
             {
-                SetStatus("결과의 위치가 더 이상 존재하지 않습니다.");
                 return;
             }
 
-            ApplyState(layoutService.NavigateTo(layoutState, control.Panel.Id, item.ParentPath), null);
+            ApplyState(layoutService.NavigateTo(layoutState, control.Panel.Id, item.ParentPath));
             return;
         }
 
@@ -1356,32 +1323,27 @@ public partial class MainWindow : Window
         {
             if (!Directory.Exists(item.FullPath))
             {
-                SetStatus("폴더가 더 이상 존재하지 않습니다.");
                 return;
             }
 
-            ApplyState(layoutService.NavigateTo(layoutState, control.Panel.Id, item.FullPath), null);
+            ApplyState(layoutService.NavigateTo(layoutState, control.Panel.Id, item.FullPath));
             return;
         }
 
         if (!File.Exists(item.FullPath))
         {
-            SetStatus("파일이 더 이상 존재하지 않습니다.");
             return;
         }
 
         try
         {
             Process.Start(new ProcessStartInfo(item.FullPath) { UseShellExecute = true });
-            SetStatus("파일을 열었습니다.");
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
-            SetStatus($"파일을 열 수 없습니다: {ex.Message}");
+            ApplicationDiagnosticLogger.WriteException("search.open-file-failed", ex);
         }
     }
-
-    private void OnSearchStatusChanged(object? sender, string e) => SetStatus(e);
 
     private void OnPanelFocusRequested(object? sender, PanelFocusRequestedEventArgs e)
     {
@@ -1398,7 +1360,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        ApplyState(nextState, null);
+        ApplyState(nextState);
     }
 
     private void OnTabMoveRequested(object? sender, TabMoveRequestedEventArgs e)
@@ -1411,11 +1373,10 @@ public partial class MainWindow : Window
             e.TargetIndex);
         if (!result.Accepted)
         {
-            SetStatus(result.Reason ?? "탭 위치를 이동할 수 없습니다.");
             return;
         }
 
-        ApplyLayout(result.State, "탭 위치를 이동했습니다.");
+        ApplyState(result.State);
     }
 
     private void OnTabDragCompleted(object? sender, EventArgs e)
@@ -1469,16 +1430,11 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            SetStatus($"설정을 저장할 수 없습니다: {ex.Message}");
+            ApplicationDiagnosticLogger.WriteException("settings.save-failed", ex);
         }
     }
 
-    private void ApplyLayout(DockLayoutState nextState, string status)
-    {
-        ApplyState(nextState, status);
-    }
-
-    private void ApplyState(DockLayoutState nextState, string? status)
+    private void ApplyState(DockLayoutState nextState)
     {
         var previousState = layoutState;
         var shouldStopFolderIndexing = HasVisibleSearch(previousState) && !HasVisibleSearch(nextState);
@@ -1505,11 +1461,6 @@ public partial class MainWindow : Window
         else if (ResolveVisibleSearchRoot(nextState) is { } searchRoot)
         {
             _ = EnsureFolderIndexedAsync(searchRoot);
-        }
-
-        if (status is not null)
-        {
-            SetStatus(status);
         }
     }
 
@@ -1562,22 +1513,22 @@ public partial class MainWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            SetStatus($"레이아웃을 저장할 수 없습니다: {ex.Message}");
+            ApplicationDiagnosticLogger.WriteException("layout.save-failed", ex);
         }
     }
 
-    private void SetStatus(string message)
+    private void ShowIndexNotice(string message)
     {
-        statusTimer.Stop();
-        StatusText.Text = message;
-        StatusText.Visibility = Visibility.Visible;
-        statusTimer.Start();
+        indexNoticeTimer.Stop();
+        IndexNoticeText.Text = message;
+        IndexNoticeText.Visibility = Visibility.Visible;
+        indexNoticeTimer.Start();
     }
 
-    private void OnStatusTimeout(object? sender, EventArgs e)
+    private void OnIndexNoticeTimeout(object? sender, EventArgs e)
     {
-        statusTimer.Stop();
-        StatusText.Visibility = Visibility.Collapsed;
+        indexNoticeTimer.Stop();
+        IndexNoticeText.Visibility = Visibility.Collapsed;
     }
 
     private async Task EnsureFolderIndexedAsync(string root)
@@ -1596,10 +1547,10 @@ public partial class MainWindow : Window
 
         try
         {
-            SetStatus($"현재 탭 폴더를 색인합니다: {root}");
+            ShowIndexNotice($"현재 탭 폴더를 색인합니다: {root}");
             await waffleFileSearchProvider.IndexFolderAsync(root, cancellationToken);
             var status = await waffleFileSearchProvider.CheckStatusAsync(cancellationToken);
-            SetStatus(status.Message);
+            ShowIndexNotice(status.Message);
         }
         catch (OperationCanceledException)
         {
@@ -1609,7 +1560,7 @@ public partial class MainWindow : Window
                                    or ArgumentException
                                    or NotSupportedException)
         {
-            SetStatus($"현재 폴더 색인을 준비하지 못했습니다: {ex.Message}");
+            ShowIndexNotice($"현재 폴더 색인을 준비하지 못했습니다: {ex.Message}");
         }
     }
 

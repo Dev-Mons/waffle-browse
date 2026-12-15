@@ -35,7 +35,6 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
         ShellHostContainer.Content = shellHost;
         searchResultsView = new SearchResultsView(resolvedSearchService);
         searchResultsView.ResultActionRequested += OnSearchResultActionRequested;
-        searchResultsView.StatusChanged += OnSearchStatusChanged;
         SearchResultsContainer.Content = searchResultsView;
         ApplyPanel(panel, isActive);
     }
@@ -45,8 +44,6 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
     public event EventHandler<PanelPathSubmittedEventArgs>? PathSubmitted;
 
     public event EventHandler<PanelPathSubmittedEventArgs>? ShellPathChanged;
-
-    public event EventHandler<PanelPathSubmittedEventArgs>? ShellPathNavigationFailed;
 
     public event EventHandler<PanelTabRequestedEventArgs>? TabAddRequested;
 
@@ -63,8 +60,6 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
     public event EventHandler? TabDragCompleted;
 
     public event EventHandler<SearchResultActionRequestedEventArgs>? SearchResultActionRequested;
-
-    public event EventHandler<string>? SearchStatusChanged;
 
     public PanelState Panel { get; private set; }
 
@@ -176,7 +171,6 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
     {
         var host = new ShellExplorerHost(string.Empty);
         host.NavigationCompleted += OnShellNavigationCompleted;
-        host.NavigationFailed += OnShellNavigationFailed;
         return host;
     }
 
@@ -184,7 +178,6 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
     {
         var previousHost = shellHost;
         previousHost.NavigationCompleted -= OnShellNavigationCompleted;
-        previousHost.NavigationFailed -= OnShellNavigationFailed;
         ShellHostContainer.Content = null;
         if (previousHost is IDisposable disposable)
         {
@@ -232,11 +225,6 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
         ShellPathChanged?.Invoke(this, new PanelPathSubmittedEventArgs(Panel.Id, path));
     }
 
-    private void OnShellNavigationFailed(object? sender, string path)
-    {
-        ShellPathNavigationFailed?.Invoke(this, new PanelPathSubmittedEventArgs(Panel.Id, path));
-    }
-
     private void RequestPanelFocus()
     {
         PanelFocusRequested?.Invoke(this, new PanelFocusRequestedEventArgs(Panel.Id));
@@ -256,9 +244,6 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
     private void OnSearchResultActionRequested(object? sender, SearchResultActionRequestedEventArgs e)
         => SearchResultActionRequested?.Invoke(this, e);
 
-    private void OnSearchStatusChanged(object? sender, string e)
-        => SearchStatusChanged?.Invoke(this, e);
-
     private void OnSearchResultsPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
         RequestPanelFocus();
@@ -273,10 +258,8 @@ public partial class ExplorerPanelControl : UserControl, IDisposable
 
         disposed = true;
         searchResultsView.ResultActionRequested -= OnSearchResultActionRequested;
-        searchResultsView.StatusChanged -= OnSearchStatusChanged;
         searchResultsView.Dispose();
         shellHost.NavigationCompleted -= OnShellNavigationCompleted;
-        shellHost.NavigationFailed -= OnShellNavigationFailed;
         if (shellHost is IDisposable disposableShellHost)
         {
             disposableShellHost.Dispose();

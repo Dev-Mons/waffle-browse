@@ -50,8 +50,6 @@ public partial class SearchResultsView : UserControl, IDisposable
 
     public event EventHandler<SearchResultActionRequestedEventArgs>? ResultActionRequested;
 
-    public event EventHandler<string>? StatusChanged;
-
     public void UpdateSearch(TabState tab)
     {
         if (tab.LocationKind != TabLocationKind.Search || string.IsNullOrWhiteSpace(tab.SearchQuery))
@@ -206,10 +204,6 @@ public partial class SearchResultsView : UserControl, IDisposable
     {
         AvailabilityPanel.Visibility = status.CanSearch ? Visibility.Collapsed : Visibility.Visible;
         AvailabilityText.Text = status.Message;
-        if (!status.CanSearch)
-        {
-            StatusChanged?.Invoke(this, status.Message);
-        }
     }
 
     private void OnRetryClick(object sender, RoutedEventArgs e) => _ = RefreshAsync(cancelPrevious: true);
@@ -280,7 +274,6 @@ public partial class SearchResultsView : UserControl, IDisposable
         pendingSingleSelectionItem = null;
         if (draggedResults.Length == 0)
         {
-            StatusChanged?.Invoke(this, "파일 또는 폴더가 더 이상 존재하지 않습니다.");
             return;
         }
 
@@ -556,7 +549,6 @@ public partial class SearchResultsView : UserControl, IDisposable
         if (ResultsList.SelectedItem is SearchResultItem item)
         {
             Clipboard.SetText(item.FullPath);
-            StatusChanged?.Invoke(this, "전체 경로를 복사했습니다.");
         }
     }
 

@@ -15,7 +15,7 @@
     <AssemblyTitle>Waffle Browse</AssemblyTitle>
     <Product>Waffle Browse</Product>
     <!-- Major.Minor.Patch. Shown in the window title; bump on every change worth telling apart. -->
-    <Version>0.2.3</Version>
+    <Version>0.2.4</Version>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
 
